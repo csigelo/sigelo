@@ -10,6 +10,8 @@
 # workflow_dispatch. A version already on the registry is skipped, so a re-run is harmless. When
 # every package of the tag is already there (the maintainer published the release tarballs with a
 # token, release/RELEASE.md step 8), the job stops green before building: nothing is left to do.
+# One file in both repositories: each publishes the packages it holds (csigelo/sigelo: sigelo; the apps
+# repository: the other seven); each package's trusted publisher on npmjs names its repository.
 # The packages of a tag: the five, sigelo-contact from v0.1.2 (VERSIONING §4), sigelo-key-agent
 # from v0.1.15 (after sigelo-agent, which it depends on) and sigelo-transfer from v0.1.21 (last). Each must be at
 # the tag's version and every tarball must exist before the first publish, so a slip stops the job
@@ -73,8 +75,9 @@ jobs:
           package-manager-cache: false
       - name: the tag is the packages' version
         run: |
-          v=$(node -p 'require("./ts/package.json").version')
-          [ "$TAG" = "v$v" ] || { echo "::error title=tag/version::tag $TAG but ts/package.json is $v"; exit 1; }
+          lead=ts; [ -d ts ] || lead=apps/agent   # the protocol's repository, or the apps'
+          v=$(node -p "require('./$lead/package.json').version")
+          [ "$TAG" = "v$v" ] || { echo "::error title=tag/version::tag $TAG but $lead/package.json is $v"; exit 1; }
           # sigelo first: the others depend on it. sigelo-contact from 0.1.2.
           pkgs="sigelo sigelo-agent sigelo-spend sigelo-mcp sigelo-recovery-kit"
           [ "$(printf '%s\n' 0.1.2 "$v" | sort -V | head -n 1)" = 0.1.2 ] && pkgs="sigelo sigelo-contact sigelo-agent sigelo-spend sigelo-mcp sigelo-recovery-kit"
@@ -85,7 +88,10 @@ jobs:
             const dir = { sigelo: "ts", "sigelo-contact": "apps/contact", "sigelo-agent": "apps/agent",
               "sigelo-spend": "apps/keeper", "sigelo-mcp": "apps/integrations/mcp", "sigelo-recovery-kit": "apps/kit", "sigelo-key-agent": "apps/keyagent",
               "sigelo-transfer": "apps/transfer" };
-            const [v, ...names] = process.argv.slice(1);
+            const [v, ...all] = process.argv.slice(1);
+            // only the packages this repository holds
+            const names = all.filter((n) => require("fs").existsSync(`./${dir[n]}/package.json`));
+            require("fs").appendFileSync(process.env.GITHUB_ENV, `PKGS=${names.join(" ")}\n`);
             let bad = 0;
             for (const n of names) {
               const j = require(`./${dir[n]}/package.json`);
@@ -95,7 +101,6 @@ jobs:
             }
             process.exit(bad ? 1 : 0);' "$v" $pkgs
           echo "V=$v" >> "$GITHUB_ENV"
-          echo "PKGS=$pkgs" >> "$GITHUB_ENV"
           echo "OUT=$RUNNER_TEMP/a" >> "$GITHUB_ENV"
       # The public registry document, read without credentials. 200: published; 404: not yet; anything
       # else fails the curl and the job. No registry-url on setup-node: it writes an _authToken line
@@ -116,7 +121,7 @@ jobs:
             echo "LEFT=$left" >> "$GITHUB_ENV"
           fi
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0 (tag v7)
-        if: env.DONE != '1'
+        if: env.DONE != '1' && hashFiles('go/go.mod') != ''
         with:
           go-version-file: go/go.mod   # the toolchain line; release/build.sh exports GOTOOLCHAIN from it
           cache: false

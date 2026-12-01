@@ -6,17 +6,6 @@ updates:
   - package-ecosystem: npm
     directories:
       - /ts
-      - /apps/agent
-      - /apps/contact
-      - /apps/integrations/a2a
-      - /apps/integrations/mcp
-      - /apps/integrations/pap
-      - /apps/integrations/web-bot-auth
-      - /apps/keeper
-      - /apps/keyagent
-      - /apps/plugins
-      - /apps/transfer
-      - /tools/sim
     schedule: { interval: weekly }
     cooldown: { default-days: 14 }
     groups:
@@ -27,12 +16,6 @@ updates:
     cooldown: { default-days: 14 }
     groups:
       gomod: { patterns: ['*'] }
-  - package-ecosystem: gradle
-    directory: /apps/android
-    schedule: { interval: weekly }
-    cooldown: { default-days: 14 }
-    groups:
-      gradle: { patterns: ['*'] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }

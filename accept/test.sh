@@ -5,12 +5,23 @@
 # rotated-away key, rotation, bare genesis, forged nonce, wrong DID; then accept/pass/test.mjs (the agent
 # pass door, loopback only). `--remote` adds the Python drop-in
 # against the remote verifier https://sigelo.io/world/verify (network). Needs node, go, python3.
+# The agent is the sigelo-agent CLI: SIGELO_AGENT_CLI, else apps/agent's where this tree holds it
+# (the apps repository's), else sigelo-agent from npm (the version of ts/package.json, else the latest).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd); root=$(dirname "$here")
 tmp=$(mktemp -d); pids=""
 trap 'for p in $pids; do kill "$p" 2>/dev/null || true; done; rm -rf "$tmp"' EXIT INT TERM
 [ -f "$root/ts/dist/sigelo.js" ] || (cd "$root/ts" && npm ci --silent && npx tsc)
-[ -f "$root/apps/agent/dist/cli.js" ] || (cd "$root/apps/agent" && npm ci --silent && npm run build --silent)
+if [ -z "${SIGELO_AGENT_CLI:-}" ] && [ -d "$root/apps/agent" ]; then
+  [ -f "$root/apps/agent/dist/cli.js" ] || (cd "$root/apps/agent" && npm ci --silent && npm run build --silent)
+  SIGELO_AGENT_CLI=$root/apps/agent/dist/cli.js
+elif [ -z "${SIGELO_AGENT_CLI:-}" ]; then
+  v=$(node -p 'require(process.argv[1]).version' "$root/ts/package.json")
+  npm install --prefix "$tmp/agent" --ignore-scripts --no-audit --no-fund --silent "sigelo-agent@$v" 2>/dev/null \
+    || npm install --prefix "$tmp/agent" --ignore-scripts --no-audit --no-fund --silent sigelo-agent
+  SIGELO_AGENT_CLI=$tmp/agent/node_modules/sigelo-agent/dist/cli.js
+fi
+export SIGELO_AGENT_CLI
 (cd "$here/node" && npm install --no-audit --no-fund --silent)
 (cd "$here/pass" && npm install --no-audit --no-fund --silent)
 (cd "$root/go" && go build -o "$tmp/sigelo-verify" ./cmd/sigelo-verify)

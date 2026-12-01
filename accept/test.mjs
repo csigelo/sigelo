@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// accept/test.mjs — drives running accept servers with a real sigelo agent (apps/agent's
-// sigelo-agent CLI) and, for the stolen-old-key case, the ts library. Run by test.sh.
+// accept/test.mjs — drives running accept servers with a real sigelo agent (the sigelo-agent CLI:
+// SIGELO_AGENT_CLI, else apps/agent's in a tree that holds it) and, for the stolen-old-key case, the
+// ts library. Run by test.sh.
 //   node accept/test.mjs <name>=<base url> ...
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -10,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { did, keygen, rotate, sign } from '../ts/dist/sigelo.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CLI = join(HERE, '../apps/agent/dist/cli.js');
+const CLI = process.env.SIGELO_AGENT_CLI || join(HERE, '../apps/agent/dist/cli.js');
 const tmp = mkdtempSync(join(tmpdir(), 'sigelo-accept-'));
 process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
 let fails = 0;

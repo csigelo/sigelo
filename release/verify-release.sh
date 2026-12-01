@@ -5,7 +5,9 @@
 #   release/verify-release.sh [--strict] [--offline] [--pre | --dry-run] <tag> [<artefact-dir> | <base-url>]
 #
 # Default source: https://sigelo.io/releases/<tag>/, else
-# https://github.com/csigelo/sigelo/releases/download/<tag>/. Checks, and prints OK or FAIL:
+# https://github.com/csigelo/sigelo/releases/download/<tag>/; in a clone of the apps repository (no ts/),
+# https://github.com/csigelo/sigelo-apps/releases/download/<tag>/ and release-apps.yml in 6-8 below
+# ($SIGELO_REPO overrides the repository). Checks, and prints OK or FAIL:
 #   1. every file SHA256SUMS lists, against SHA256SUMS (and the SBOM sigelo-<v>.cdx.json among them);
 #   2. release.json as a sigelo bundle (SPEC §9) at now = the attestation's iat — with
 #      sigelo-verify if it is on PATH ($SIGELO_VERIFY overrides), else the ts library — whose
@@ -18,9 +20,9 @@
 #      ($SIGELO_APKSIGNER overrides; without it, said so: release/apk-check.sh does it on its own);
 #   5. the tag message's last line `sha256sums: <x>`: x = sha256(SHA256SUMS);
 #   6. build provenance of each file and of SHA256SUMS: `gh attestation verify` against the
-#      release's sigelo-<v>.intoto.jsonl, signed by release.yml at refs/tags/<tag> on a
+#      release's sigelo-<v>.intoto.jsonl, signed by release.yml (apps: release-apps.yml) at refs/tags/<tag> on a
 #      GitHub-hosted runner ($SIGELO_GH overrides gh);
-#   7. `cosign verify-blob` of SHA256SUMS with SHA256SUMS.sigstore.json, identity release.yml at
+#   7. `cosign verify-blob` of SHA256SUMS with SHA256SUMS.sigstore.json, identity that workflow at
 #      the tag ($SIGELO_COSIGN overrides cosign);
 #   8. the APK's apk.unsigned_sha256 claim is a subject of the same provenance as SHA256SUMS.
 # A check that cannot run (no gh, cosign or apksigner, no proof file, a release from before
@@ -60,6 +62,11 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || fail "tag must look like v1.2.3: $tag"
 [ "$offline" = 0 ] || [ -f "$trusted" ] || fail "--offline: no $trusted (gh attestation trusted-root > release/trusted-root.jsonl)"
 proofs="sigelo-${tag#v}.intoto.jsonl SHA256SUMS.sigstore.json"
+# The repository the release is in: csigelo/sigelo (release.yml) in a clone of the protocol, the apps
+# repository (release-apps.yml) in a clone of that; SIGELO_REPO says which. sigelo.io mirrors the protocol's.
+if [ -f "$root/ts/package.json" ]; then repo=${SIGELO_REPO:-csigelo/sigelo}; else repo=${SIGELO_REPO:-csigelo/sigelo-apps}; fi
+bases="https://github.com/$repo/releases/download/$tag"
+[ "$repo" != csigelo/sigelo ] || bases="https://sigelo.io/releases/$tag $bases"
 
 fetch() { # url file
 	if command -v curl >/dev/null 2>&1; then curl -fsSL -o "$2" "$1"; else wget -q -O "$2" "$1"; fi
@@ -68,7 +75,7 @@ case $src in
 '' | http://* | https://*)
 	dir=$(mktemp -d)
 	trap 'rm -rf "$dir"' EXIT
-	for base in ${src:-https://sigelo.io/releases/$tag https://github.com/csigelo/sigelo/releases/download/$tag}; do
+	for base in ${src:-$bases}; do
 		base=${base%/}
 		fetch "$base/SHA256SUMS" "$dir/SHA256SUMS" 2>/dev/null || continue
 		if fetch "$base/release.json" "$dir/release.json" 2>/dev/null; then got=$base; break; fi
@@ -102,19 +109,19 @@ apksigner=${SIGELO_APKSIGNER:-$(command -v apksigner || true)}
 gh=${SIGELO_GH-$(command -v gh || true)}
 cosign=${SIGELO_COSIGN-$(command -v cosign || true)}
 node --input-type=module - "$root" "$tag" "$commit" "$dir" "$pin" "$verifier" "$signer" "$got" "$apksigner" \
-	"$mode" "$strict" "$offline" "$tagline" "$gh" "$cosign" "$trusted" <<'EOF'
+	"$mode" "$strict" "$offline" "$tagline" "$gh" "$cosign" "$trusted" "$repo" <<'EOF'
 import { readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-const [root, tag, commit, dir, pinPath, verifier, signer, base, apksigner, mode, strict, offline, tagline, gh, cosign, trusted] = process.argv.slice(2);
+const [root, tag, commit, dir, pinPath, verifier, signer, base, apksigner, mode, strict, offline, tagline, gh, cosign, trusted, repo] = process.argv.slice(2);
 const fail = (m) => { console.error(`FAIL: ${m}`); process.exit(1); };
 const sha = (b) => createHash('sha256').update(b).digest('hex');
-const lib = join(root, 'ts/dist/sigelo.js');
-const { did, parse, verify } = await import(pathToFileURL(lib).href).catch((e) => fail(`${lib}: ${e.message.split("\n")[0]} (cd ts && npm ci && npx tsc)`));
-const REPO = 'csigelo/sigelo', WORKFLOW = `${REPO}/.github/workflows/release.yml`, ver = tag.replace(/^v/, '');
+const lib = [join(root, 'ts/dist/sigelo.js'), join(root, 'node_modules/sigelo/dist/sigelo.js')].find((f) => existsSync(f)) ?? join(root, 'ts/dist/sigelo.js');
+const { did, parse, verify } = await import(pathToFileURL(lib).href).catch((e) => fail(`${lib}: ${e.message.split("\n")[0]} (cd ts && npm ci && npx tsc; the apps repository: npm ci)`));
+const REPO = repo, WF = REPO === 'csigelo/sigelo' ? 'release.yml' : 'release-apps.yml', WORKFLOW = `${REPO}/.github/workflows/${WF}`, ver = tag.replace(/^v/, '');
 const INTOTO = `sigelo-${ver}.intoto.jsonl`, SIGSTORE = 'SHA256SUMS.sigstore.json';
 // Checks 5-8 report each line and run to the end; 1-4 stop at the first FAIL, as before.
 const report = [], nots = [], bad = [];
@@ -216,8 +223,8 @@ if (mode !== 'dry') {
     for (const f of [...Object.keys(files), 'SHA256SUMS']) {
       try { attest(join(dir, f), intoto); } catch (e) { failed.push(`${f} (${errText(e)})`); }
     }
-    if (failed.length) no(6, `no provenance from release.yml at ${tag}: ${failed.join(', ')}`);
-    else ok(6, `provenance: ${Object.keys(files).length + 1} files, built by release.yml at ${tag}`);
+    if (failed.length) no(6, `no provenance from ${WF} at ${tag}: ${failed.join(', ')}`);
+    else ok(6, `provenance: ${Object.keys(files).length + 1} files, built by ${WF} at ${tag}`);
   }
 }
 
@@ -236,7 +243,7 @@ if (mode !== 'dry') {
         .find((l) => { try { return (JSON.parse(l).tlogs ?? []).some((t) => /rekor\.sigstore\.dev/.test(t.baseUrl ?? '')); } catch { return false; } });
       if (line) { writeFileSync(join(tmp, 'public-good.json'), line); args.push('--trusted-root', join(tmp, 'public-good.json'), '--offline'); }
     }
-    try { run(cosign, args); ok(7, `cosign: SHA256SUMS signed by release.yml at ${tag}`); }
+    try { run(cosign, args); ok(7, `cosign: SHA256SUMS signed by ${WF} at ${tag}`); }
     catch (e) { no(7, `cosign refuses SHA256SUMS: ${errText(e)}`); }
   }
 }
@@ -259,7 +266,7 @@ if (mode !== 'dry') {
     else if (!subjects(line).includes(sha(sums))) no(8, `the unsigned APK's attestation does not cover SHA256SUMS`);
     else {
       writeFileSync(join(tmp, 'apk.jsonl'), line + '\n');
-      try { attest(join(dir, 'SHA256SUMS'), join(tmp, 'apk.jsonl')); ok(8, `the unsigned APK ${u.slice(0, 12)}… was built by release.yml at ${tag}`); }
+      try { attest(join(dir, 'SHA256SUMS'), join(tmp, 'apk.jsonl')); ok(8, `the unsigned APK ${u.slice(0, 12)}… was built by ${WF} at ${tag}`); }
       catch (e) { no(8, `the attestation naming the unsigned APK does not verify: ${errText(e)}`); }
     }
   }

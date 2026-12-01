@@ -2,18 +2,28 @@
 # SPDX-License-Identifier: MIT
 # Tests the release signing scripts with test keys, offline: sign-release.sh (with and without
 # --apk), verify-release.sh (a directory and a URL; checks 1-8, --strict, --offline, --pre,
-# --dry-run), apk-check.sh, and site/deploy/mirror-release.sh --dry-run. A scratch repository holds
-# copies of the scripts, ts/ linked in; a test SSH key signs its tags, a test identity is the
-# release identity. Fakes on PATH: apksigner prints a certificate; gh downloads a "draft" from a
+# --dry-run), apk-check.sh, and site/deploy/mirror-release.sh --dry-run where the tree has it. A scratch
+# repository holds copies of the scripts, the library linked in; a test SSH key signs its tags, a test
+# identity is the release identity. Runs in either export: in csigelo/sigelo (ts/ built; no site/, so
+# no mirror checks) the scripts expect release.yml of csigelo/sigelo, in the apps repository (the
+# library is node_modules/sigelo after `npm ci`) release-apps.yml of csigelo/sigelo-apps. Fakes on PATH: apksigner prints a certificate; gh downloads a "draft" from a
 # directory and checks `attestation verify` against a fake provenance bundle (the file's sha256
 # among its subjects, the source ref and workflow as asked); cosign checks `verify-blob` likewise.
 #
 #   sh release/test-release.sh        → ALL PASS (n checks)
 #
-# Needs git, ssh-keygen, node, tar, sha256sum and a built ts/ (cd ts && npm ci && npx tsc).
+# Needs git, ssh-keygen, node, tar, sha256sum and the library: a built ts/ (cd ts && npm ci && npx tsc),
+# or in the apps repository `npm ci` at its root.
 set -eu
 src=$(cd "$(dirname "$0")/.." && pwd)
-[ -f "$src/ts/dist/sigelo.js" ] || { echo "build the library first: (cd ts && npm ci && npx tsc)" >&2; exit 1; }
+if [ -f "$src/ts/package.json" ]; then
+  [ -f "$src/ts/dist/sigelo.js" ] || { echo "build the library first: (cd ts && npm ci && npx tsc)" >&2; exit 1; }
+  lib=$src/ts/dist/sigelo.js REPO=csigelo/sigelo WF=release.yml OTHER_REPO=csigelo/sigelo-apps
+else
+  [ -f "$src/node_modules/sigelo/dist/sigelo.js" ] || { echo "install the library first: npm ci (at the repository's root)" >&2; exit 1; }
+  lib=$src/node_modules/sigelo/dist/sigelo.js REPO=csigelo/sigelo-apps WF=release-apps.yml OTHER_REPO=csigelo/sigelo
+fi
+export FAKE_REPO=$REPO FAKE_WF=$WF
 T=$(mktemp -d "${TMPDIR:-/tmp}/sigelo-release-test.XXXXXX")
 srv=
 trap 'rm -rf "$T"; [ -z "$srv" ] || kill "$srv" 2>/dev/null || true' EXIT INT TERM
@@ -24,10 +34,11 @@ pass() { d=$1; shift; if "$@" >"$T/out" 2>&1; then ok "$d"; else no "$d"; fi; }
 refuse() { d=$1; pat=$2; shift 2; if "$@" >"$T/out" 2>&1; then no "$d (accepted)"; elif grep -q -- "$pat" "$T/out"; then ok "$d"; else no "$d (not: $pat)"; fi; }
 
 R=$T/repo
-mkdir -p "$R/release" "$R/site/deploy" "$T/bin"
+mirror=0; [ ! -f "$src/site/deploy/mirror-release.sh" ] || mirror=1
+mkdir -p "$R/release" "$T/bin"
 cp "$src/release/sign-release.sh" "$src/release/verify-release.sh" "$src/release/apk-check.sh" "$R/release/"
-cp "$src/site/deploy/mirror-release.sh" "$R/site/deploy/"
-ln -s "$src/ts" "$R/ts"
+[ $mirror = 0 ] || { mkdir -p "$R/site/deploy" && cp "$src/site/deploy/mirror-release.sh" "$R/site/deploy/"; }
+if [ "$REPO" = csigelo/sigelo ]; then ln -s "$src/ts" "$R/ts"; else ln -s "$src/node_modules" "$R/node_modules"; fi
 ssh-keygen -q -t ed25519 -N '' -C test -f "$T/tagkey"
 echo "test@example.invalid namespaces=\"git\" $(cat "$T/tagkey.pub")" >"$T/allowed_signers"
 G="git -C $R -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false -c gpg.format=ssh -c user.signingkey=$T/tagkey"
@@ -36,11 +47,11 @@ echo x >"$R/README"
 $G add README && $G commit -q -m test
 
 # The release identity and a stranger, both test keys.
-node --input-type=module - "$src" "$T" <<'EOF'
+LIB=$lib node --input-type=module - "$src" "$T" <<'EOF'
 import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 const [src, T] = process.argv.slice(2);
-const { keygen } = await import(pathToFileURL(`${src}/ts/dist/sigelo.js`).href);
+const { keygen } = await import(pathToFileURL(process.env.LIB).href);
 for (const name of ['rel', 'other']) {
   const rec = keygen({ recovery: new Uint8Array(32).fill(7) });
   const id = keygen({ recovery: rec.genesis.key });
@@ -87,7 +98,7 @@ if (a[0] === 'release' && a[1] === 'download') {
   for (const f of p ? [p] : fs.readdirSync(src)) { if (!fs.existsSync(`${src}/${f}`)) die(`no asset ${f}`); fs.copyFileSync(`${src}/${f}`, `${d}/${f}`); }
 } else if (a[0] === 'attestation' && a[1] === 'verify') {
   const f = a[2], b = opt('--bundle'), root = opt('--custom-trusted-root');
-  if (opt('-R') !== 'csigelo/sigelo' || opt('--signer-workflow') !== 'csigelo/sigelo/.github/workflows/release.yml' || !a.includes('--deny-self-hosted-runners')) die('fake gh: wrong repository or workflow');
+  if (opt('-R') !== process.env.FAKE_REPO || opt('--signer-workflow') !== `${process.env.FAKE_REPO}/.github/workflows/${process.env.FAKE_WF}` || !a.includes('--deny-self-hosted-runners')) die('fake gh: wrong repository or workflow');
   if (root !== undefined && !fs.existsSync(root)) die('fake gh: no trusted root');
   const h = sha(f), ok = fs.readFileSync(b, 'utf8').split('\n').filter(Boolean).some((l) => { const j = JSON.parse(l);
     const st = JSON.parse(Buffer.from(j.dsseEnvelope.payload, 'base64').toString());
@@ -118,7 +129,7 @@ proofs() {
     const payload = Buffer.from(JSON.stringify({ _type: "https://in-toto.io/Statement/v1", subject })).toString("base64");
     fs.writeFileSync(`${d}/sigelo-${tag.slice(1)}.intoto.jsonl`, JSON.stringify({ dsseEnvelope: { payload }, fake_ref: `refs/tags/${tag}` }) + "\n");
     fs.writeFileSync(`${d}/SHA256SUMS.sigstore.json`, JSON.stringify({ sha256: sha(`${d}/SHA256SUMS`),
-      identity: `https://github.com/csigelo/sigelo/.github/workflows/release.yml@refs/tags/${tag}` }));' "$1" "$2" "$T/unsigned.apk" "${3:-}"
+      identity: `https://github.com/${process.env.FAKE_REPO}/.github/workflows/${process.env.FAKE_WF}@refs/tags/${tag}` }));' "$1" "$2" "$T/unsigned.apk" "${3:-}"
 }
 
 mkdir "$T/a" "$T/b"
@@ -191,7 +202,7 @@ sed '1s/  / */' "$T/a/SHA256SUMS" >"$T/t1/SHA256SUMS"
 refuse 'verify: a changed byte in SHA256SUMS' 'checks 5, 6, 7 failed' sh "$R/release/verify-release.sh" --pre v9.9.9 "$T/t1"
 has 'verify: ... fails the tag digest and cosign' 'FAIL 5 the tag names SHA256SUMS' 'FAIL 7 cosign refuses'
 cp -r "$T/a" "$T/t2"; proofs "$T/t2" v9.9.9 two.txt
-refuse 'verify: a file the provenance does not name' 'FAIL 6 no provenance from release.yml at v9.9.9: two.txt' sh "$R/release/verify-release.sh" v9.9.9 "$T/t2"
+refuse 'verify: a file the provenance does not name' "FAIL 6 no provenance from $WF at v9.9.9: two.txt" sh "$R/release/verify-release.sh" v9.9.9 "$T/t2"
 cp -r "$T/a" "$T/t3"; proofs "$T/t3" v9.9.8; mv "$T/t3/sigelo-9.9.8.intoto.jsonl" "$T/t3/sigelo-9.9.9.intoto.jsonl"
 refuse 'verify: provenance made for another tag' 'checks 6, 7, 8 failed' sh "$R/release/verify-release.sh" v9.9.9 "$T/t3"
 mkdir "$T/t4"; cp "$T/a/one.tgz" "$T/a/two.txt" "$T/a/sigelo-9.9.9.cdx.json" "$T/a/SHA256SUMS" "$T/a/sigelo-9.9.9.intoto.jsonl" "$T/a/SHA256SUMS.sigstore.json" "$T/t4/"
@@ -200,11 +211,11 @@ pass 'sign: another unsigned build with the same prefix (sign checks the prefix 
 refuse 'verify: an unsigned APK CI did not build' 'FAIL 8 sigelo-9.9.9.intoto.jsonl names no unsigned APK' sh "$R/release/verify-release.sh" v9.9.9 "$T/t4"
 # A release.json from before v2: apk without unsigned_sha256 (made as sign-release.sh did).
 cp -r "$T/a" "$T/t5"
-node --input-type=module - "$src" "$T/rel.json" "$T/t5/release.json" <<'EOF'
+LIB=$lib node --input-type=module - "$src" "$T/rel.json" "$T/t5/release.json" <<'EOF'
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 const [src, id, out] = process.argv.slice(2);
-const { attest, did, parse } = await import(pathToFileURL(`${src}/ts/dist/sigelo.js`).href);
+const { attest, did, parse } = await import(pathToFileURL(process.env.LIB).href);
 const store = parse(readFileSync(id, 'utf8')), old = JSON.parse(readFileSync(out, 'utf8'));
 const claims = old.attestations[0].body.claims; delete claims.apk.unsigned_sha256;
 const iss = did(store.genesis), iat = Math.floor(Date.now() / 1000);
@@ -214,6 +225,9 @@ EOF
 pass 'verify: release.json without unsigned_sha256 (older)' sh "$R/release/verify-release.sh" v9.9.9 "$T/t5"
 has 'verify: ... says 8 not checked' '--   8 not checked: release.json has no apk.unsigned_sha256'
 refuse 'verify --strict: release.json without unsigned_sha256' 'check 8 not checked' sh "$R/release/verify-release.sh" --strict v9.9.9 "$T/t5"
+pass 'verify: 1-8 all pass, the workflow named' sh "$R/release/verify-release.sh" v9.9.9 "$T/a"
+has "verify: the workflow is $REPO's $WF" "provenance: 4 files, built by $WF at v9.9.9" "cosign: SHA256SUMS signed by $WF at v9.9.9"
+refuse "verify: SIGELO_REPO=$OTHER_REPO, a release CI of $REPO made" 'checks 6, 7, 8 failed' env SIGELO_REPO="$OTHER_REPO" sh "$R/release/verify-release.sh" v9.9.9 "$T/a"
 pass 'verify: no gh, no cosign' env SIGELO_GH= SIGELO_COSIGN= sh "$R/release/verify-release.sh" v9.9.9 "$T/a"
 has 'verify: ... says 6, 7, 8 not checked' '--   6 not checked: no gh' 'not checked: 6, 7, 8'
 refuse 'verify --strict: no gh, no cosign' 'checks 6, 7, 8 not checked' env SIGELO_GH= SIGELO_COSIGN= sh "$R/release/verify-release.sh" --strict v9.9.9 "$T/a"
@@ -259,7 +273,10 @@ refuse 'apk-check: signed by another identity' 'not the pinned release identity'
 refuse 'apk-check: no apksigner' 'apksigner not found' env SIGELO_APKSIGNER= PATH=/nonexistent:/usr/bin:/bin sh -c 'command -v apksigner >/dev/null && echo "apksigner not found (skipped: one is installed)" >&2 && exit 1; sh "$1" "$2" "$3"' - "$R/release/apk-check.sh" "$T/app.apk" "$T/a/release.json"
 
 # mirror-release.sh --dry-run over the fake gh: the APK release.json names and CI's proofs are
-# accepted, others not; verify-release.sh must pass on the download.
+# accepted, others not; verify-release.sh must pass on the download. Only where the tree has site/.
+if [ $mirror = 0 ]; then
+  echo "skip mirror-release.sh: no site/deploy/ in this tree (the apps repository's)"
+else
 for c in ssh tar sha256sum node; do command -v $c >/dev/null || { echo "missing $c" >&2; exit 1; }; done
 pass 'mirror: a release with its APK and proofs (dry run)' env PATH="$T/bin:$PATH" FAKE_RELEASE="$T/a" sh "$R/site/deploy/mirror-release.sh" v9.9.9 --dry-run
 grep -q 'sigelo-9.9.9.apk: sha256 as release.json signs it' "$T/out" && ok 'mirror: names the APK' || no 'mirror: names the APK'
@@ -272,5 +289,6 @@ refuse 'mirror: a changed APK' 'does not match' env PATH="$T/bin:$PATH" FAKE_REL
 cp "$T/a/sigelo-9.9.9.apk" "$T/a3/sigelo-9.9.9.apk"; cp "$T/app.apk" "$T/a3/stray.apk"
 refuse 'mirror: an APK release.json does not name' 'differ' env PATH="$T/bin:$PATH" FAKE_RELEASE="$T/a3" sh "$R/site/deploy/mirror-release.sh" v9.9.9 --dry-run
 pass 'mirror: a release without an APK (dry run)' env PATH="$T/bin:$PATH" FAKE_RELEASE="$T/b" sh "$R/site/deploy/mirror-release.sh" v9.9.8 --dry-run
+fi
 
 [ "$bad" = 0 ] && echo "ALL PASS ($n checks)" || { echo "$bad FAILED ($n checks)"; exit 1; }

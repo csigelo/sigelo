@@ -221,9 +221,16 @@ ok(init.status === 200 && init.h.get('content-type') === 'application/json' && i
 const inited = await mcpPost({ jsonrpc: '2.0', method: 'notifications/initialized' }, { 'mcp-protocol-version': '2025-11-25' });
 ok(inited.status === 202 && inited.text === '', 'mcp notifications/initialized: 202, no body');
 const tl = await mcpPost({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, { 'mcp-protocol-version': '2025-11-25' });
-const stdio = await exec(process.execPath, [join(ROOT, 'apps/integrations/mcp/server.mjs')], { input: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n', env: { ...process.env, SIGELO_IDENTITY: join(dir, 'none.json'), SIGELO_WALLET_URL: '' } });
-const stdioVerify = (() => { try { return JSON.parse(stdio.stdout.split('\n')[0]).result.tools.find((t) => t.name === 'sigelo_verify'); } catch { return undefined; } })();
-ok(tl.status === 200 && tl.json.result.tools.length === 1 && stdioVerify && same(tl.json.result.tools[0], stdioVerify), 'mcp tools/list: sigelo_verify alone, identical to the stdio server\'s definition');
+// The stdio server is the apps repository's (apps/integrations/mcp): compared where this tree holds it.
+const MCP = join(ROOT, 'apps/integrations/mcp/server.mjs');
+if (existsSync(MCP)) {
+  const stdio = await exec(process.execPath, [MCP], { input: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n', env: { ...process.env, SIGELO_IDENTITY: join(dir, 'none.json'), SIGELO_WALLET_URL: '' } });
+  const stdioVerify = (() => { try { return JSON.parse(stdio.stdout.split('\n')[0]).result.tools.find((t) => t.name === 'sigelo_verify'); } catch { return undefined; } })();
+  ok(tl.status === 200 && tl.json.result.tools.length === 1 && stdioVerify && same(tl.json.result.tools[0], stdioVerify), 'mcp tools/list: sigelo_verify alone, identical to the stdio server\'s definition');
+} else {
+  ok(tl.status === 200 && tl.json.result.tools.length === 1 && tl.json.result.tools[0].name === 'sigelo_verify', 'mcp tools/list: sigelo_verify alone');
+  console.log('SKIP mcp tools/list against the stdio server: apps/integrations/mcp is in the apps repository');
+}
 const call = await mcpPost({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'sigelo_verify', arguments: { bundle: vec.bundle, now: vec.now } } }, { 'mcp-protocol-version': '2025-11-25' });
 ok(call.status === 200 && call.json.result.isError === false && same(JSON.parse(call.json.result.content[0].text), vec.expect), 'mcp tools/call sigelo_verify: the `bundle` vector\'s §9.1 result');
 const MV = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '0' }, 'io.modelcontextprotocol/clientCapabilities': {} };
@@ -284,7 +291,10 @@ ok((await get('/world/stats')).json.issuer === did(newIssuer), 'stats: the new i
 await stop();
 
 // ---- nginx: the /world/ location passes the deploy helper's allowlist; a foreign upstream does not ----
+// site/deploy is the apps repository's (sigelo.io's deploy): checked where this tree holds it.
 const apply = join(ROOT, 'site/deploy/sigelo-nginx-apply'), conf = join(ROOT, 'site/deploy/nginx.conf');
+if (!existsSync(apply)) console.log('SKIP the /world/ nginx location: site/deploy is in the apps repository');
+else {
 ok(spawnSync('sh', [apply, '--check', conf]).status === 0, 'site/deploy/nginx.conf passes the allowlist');
 const text = readFileSync(conf, 'utf8');
 ok(/location \^~ \/world\/ \{[^}]*limit_req zone=sigelo_world[^}]*client_max_body_size 256k;[^}]*proxy_pass http:\/\/127\.0\.0\.1:8790;/s.test(text) && /limit_req_zone \$sigelo_net zone=sigelo_world:\d+m rate=60r\/m;/.test(text), 'nginx.conf: /world/ is rate-limited per truncated address (60 r/m), 256 KB, proxied to 127.0.0.1:8790');
@@ -292,6 +302,7 @@ ok(/location = \/mcp \{[^}]*limit_req zone=sigelo_world[^}]*client_max_body_size
 for (const [bad, line] of [['foreign upstream', 'proxy_pass http://10.0.0.1:80;'], ['another zone key', 'limit_req_zone $remote_addr zone=x:1m rate=60r/m;'], ['header passing the address', 'proxy_set_header X-Real-IP $remote_addr;']]) {
   const p = join(dir, 'bad.conf'); writeFileSync(p, `server {\n    location ^~ /world/ {\n        ${line}\n    }\n}\n`);
   ok(spawnSync('sh', [apply, '--check', p]).status !== 0, `allowlist refuses ${bad}`);
+}
 }
 
 rmSync(dir, { recursive: true, force: true });

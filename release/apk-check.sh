@@ -25,7 +25,7 @@ apksigner=${SIGELO_APKSIGNER:-$(command -v apksigner || true)}
 [ -n "$apksigner" ] || { echo "FAIL: apksigner not found: install the Android SDK build-tools (or your distribution's apksigner), or set SIGELO_APKSIGNER" >&2; exit 1; }
 
 node --input-type=module - "$root" "$1" "$2" "$pin" "$verifier" "$apksigner" <<'EOF'
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { basename, join } from 'node:path';
@@ -33,8 +33,8 @@ import { pathToFileURL } from 'node:url';
 const [root, apkPath, relPath, pinPath, verifier, apksigner] = process.argv.slice(2);
 const fail = (m) => { console.error(`FAIL: ${m}`); process.exit(1); };
 const sha = (b) => createHash('sha256').update(b).digest('hex');
-const lib = join(root, 'ts/dist/sigelo.js');
-const { did, parse, verify } = await import(pathToFileURL(lib).href).catch((e) => fail(`${lib}: ${e.message.split('\n')[0]} (cd ts && npm ci && npx tsc)`));
+const lib = [join(root, 'ts/dist/sigelo.js'), join(root, 'node_modules/sigelo/dist/sigelo.js')].find((f) => existsSync(f)) ?? join(root, 'ts/dist/sigelo.js');
+const { did, parse, verify } = await import(pathToFileURL(lib).href).catch((e) => fail(`${lib}: ${e.message.split('\n')[0]} (cd ts && npm ci && npx tsc; the apps repository: npm ci)`));
 
 // 1. release.json
 let text; try { text = readFileSync(relPath, 'utf8'); } catch { fail(`${relPath}: missing`); }

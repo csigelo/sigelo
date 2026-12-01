@@ -13,6 +13,8 @@
  *                           [--next-recovery <z…|sha256:…|none>] [--iat <unix>]
  *   sigelo-offline vendor   --n <n> [--words <file|->] [--out <dir>] [--net <net>]
  *   sigelo-offline recover  --vendor --n <n> [--genesis <vendor bundle|genesis>] (- | --words <file|-> | --backup … | --restored <f>)
+ *   sigelo-offline role     <name> [--words <file|->]
+ *   sigelo-offline recover  --role <name> --genesis <file> [--words <file|-> | - | --backup … | --restored <f>] [--iat <unix>]
  *
  * `ceremony` is §4.5: `S` never reaches stdout or a file other than the Owner's encrypted
  * backup (src/ceremony.ts) — and, with `--human`, the human's own terminal: the 25 words go to
@@ -45,9 +47,9 @@
 import { readFileSync } from 'node:fs';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { Age, ageBinary, ceremony, checkRecipient, IMPORT_LIABILITY, importRoot, NextKey, openTty, recover, recoverKeeper, recoverVendor, restore, restoreWords, roles, vendor } from './ceremony.js';
-import { deriveRoot, newRoot, parseRoot, recoverySeed, rootFromMnemonic } from './keys.js';
+import { deriveRoot, newRoot, parseRoot, recoverySeed, roleRecoveryPublicKey, roleRecoverySeed, rootFromMnemonic } from './keys.js';
 import { Net } from './monero.js';
-import { Bundle, Genesis, parseBytes, SigeloError, VERSION } from './sigelo.js';
+import { Bundle, commitmentOf, Genesis, parseBytes, SigeloError, VERSION } from './sigelo.js';
 
 const USAGE = `sigelo-offline — root seed for sigelo × Monero (MONERO.md §2, §4.5)
 
@@ -81,6 +83,13 @@ const USAGE = `sigelo-offline — root seed for sigelo × Monero (MONERO.md §2,
       the vendor's rotation n-1 → n (recovery-signed, from the words); prints { did, rotation,
       identity_seed_hex, vendor } for \`sigelo-agent adopt --rotation\`. --genesis: refuse unless the
       chain given is at rotation n-1 of these words.
+  sigelo-offline role     <name> [--words <file|->]
+      the recovery PUBLIC key of a named identity of these words (a relay operator, a group's owner:
+      2 to 32 of a-z, 0-9, -), its own per name: prints { role, recovery_key, recovery_commitment } for
+      \`sigelo-agent init --recovery <recovery_key>\` where that identity's key lives. Nothing secret out.
+  sigelo-offline recover  --role <name> --genesis <file> [--words <file|-> | - | --backup … | --restored <f>]
+      that identity's recovery rotation from --genesis (its last honest one) to a fresh random key;
+      prints { did, rotation, identity_seed_hex } for \`sigelo-agent adopt --rotation\`.
 
 <net> is mainnet, stagenet or testnet (default stagenet). Run with networking down.`;
 
@@ -207,11 +216,39 @@ function cmdNew(net: Net): void {
   console.log(`vault     ${deriveRoot(S, net).vault.address}`);
 }
 
+/** `role <name>`: the named identity's recovery public key, from the words; nothing secret is printed or written. */
+async function cmdRole(args: string[]): Promise<void> {
+  const { f, words } = parse('role', args, ['words'], []);
+  if (words.length !== 1) die(`role: one name (a relay operator, a group's owner: relay-operator, community); the 25 words never go on the command line, pass --words <file> or type them on stdin\n\n${USAGE}`);
+  const S = parseRoot(await readWordsUnseen(f['words'] ?? '-'));
+  let key: string;
+  try { key = roleRecoveryPublicKey(S, words[0]!); } finally { S.fill(0); }
+  console.error(`role ${words[0]}: its recovery PUBLIC key. Where the identity's key lives: sigelo-agent init --recovery ${key}\n` +
+    'The words recover it (sigelo-offline recover --role); the commitment is its own, linked to no other identity of these words.');
+  console.log(JSON.stringify({ role: words[0], recovery_key: key, recovery_commitment: commitmentOf(key) }, null, 2));
+}
+
+async function cmdRecoverRole(f: Record<string, string>, words: string[], net: Net, iat: number | undefined): Promise<void> {
+  const other = ['agent', 'delegate', 'keeper', 'n', 'identity-n', 'new-keeper', 'next-recovery'].filter((x) => f[x] !== undefined);
+  if (other.length > 0) die(`recover --role: the new key is random and the recovery commitment stays the role's; it takes none of ${other.map((x) => `--${x}`).join(', ')}`);
+  if (!f['genesis']) die('recover --role: --genesis <file> is required — the identity\'s last honest genesis (SPEC §7.1), or a bundle or init output holding one as "genesis"');
+  const g = parseBytes(readFileSync(f['genesis']!)) as (Genesis | Bundle) & { genesis?: Genesis };
+  const from = g.typ === 'genesis' ? g : g.genesis ?? die(`recover --role: ${f['genesis']} holds neither a genesis nor a "genesis" field`);
+  const S = await vendorRoot(f, words, net, 'recover --role');
+  let rec: Uint8Array;
+  try { rec = roleRecoverySeed(S, f['role']!); } finally { S.fill(0); }
+  let out: ReturnType<typeof recover>;
+  try { out = recover({ from: from as Genesis, recoverySecret: rec, iat: iat ?? Math.floor(Date.now() / 1000) }); } finally { rec.fill(0); }
+  console.error(`recover --role ${f['role']}: ${out.rotation.body.id} → ${out.did} (reason "recovery"; the original DID and the role's recovery stay). The output holds the NEW key:\n` +
+    'carry it to where the identity lives, run `sigelo-agent adopt --rotation <file>` there, then shred every copy.');
+  console.log(JSON.stringify(out, null, 2));
+}
+
 /** S from `recover`'s sources: the backup, a `restore --reveal-all` file's vault spend key, or the words (`-`, `--words`). */
-async function vendorRoot(f: Record<string, string>, words: string[], net: Net): Promise<Uint8Array> {
-  if (words.length > 0 && !(words.length === 1 && words[0] === '-')) die('recover --vendor: the 25 words never go on the command line (ps and shell history show them); pass - or --words <file> and type them on stdin');
+async function vendorRoot(f: Record<string, string>, words: string[], net: Net, cmd = 'recover --vendor'): Promise<Uint8Array> {
+  if (words.length > 0 && !(words.length === 1 && words[0] === '-')) die(`${cmd}: the 25 words never go on the command line (ps and shell history show them); pass - or --words <file> and type them on stdin`);
   const sources = [f['backup'] !== undefined, f['restored'] !== undefined, words.length > 0, f['words'] !== undefined].filter(Boolean).length;
-  if (sources !== 1) die('recover --vendor: give the root exactly one way: - or --words <file|-> (the 25 words), --backup/--identity/--net, or --restored <file>');
+  if (sources !== 1) die(`${cmd}: give the root exactly one way: - or --words <file|-> (the 25 words), --backup/--identity/--net, or --restored <file>`);
   if (f['backup'] !== undefined) {
     if (!f['identity'] || !f['net']) die('recover: --backup needs --identity and --net (restore checks the fingerprint per net)');
     const r = restore({ backup: readFileSync(f['backup']!), identity: f['identity']!, net, age: age(), revealAll: true }) as { owner_backup?: { vault: { spend_key: string } } };
@@ -219,7 +256,7 @@ async function vendorRoot(f: Record<string, string>, words: string[], net: Net):
   }
   if (f['restored'] !== undefined) {
     const sk = (parseBytes(readFileSync(f['restored']!)) as { owner_backup?: { vault?: { spend_key?: string } } }).owner_backup?.vault?.spend_key;
-    if (typeof sk !== 'string') die(`recover --vendor: ${f['restored']} has no owner_backup.vault.spend_key (the root): the vendor's next key is derived from it — make the file with \`restore --reveal-all\``);
+    if (typeof sk !== 'string') die(`${cmd}: ${f['restored']} has no owner_backup.vault.spend_key (the root): the key is derived from it — make the file with \`restore --reveal-all\``);
     return parseRoot(sk!);
   }
   return parseRoot(await readWordsUnseen(f['words'] ?? '-'));
@@ -240,9 +277,11 @@ async function cmdRecoverVendor(f: Record<string, string>, words: string[], net:
 
 async function cmdRecover(args: string[]): Promise<void> {
   const { f, words, net, int } = parse('recover', args,
-    ['genesis', 'backup', 'identity', 'net', 'restored', 'agent', 'delegate', 'keeper', 'n', 'identity-n', 'next-recovery', 'iat', 'new-keeper', 'words'], ['vendor']);
+    ['genesis', 'backup', 'identity', 'net', 'restored', 'agent', 'delegate', 'keeper', 'n', 'identity-n', 'next-recovery', 'iat', 'new-keeper', 'words', 'role'], ['vendor']);
+  if (f['vendor'] && f['role'] !== undefined) die('recover: --vendor or --role, not both');
   if (f['vendor']) return cmdRecoverVendor(f, words, net, int('n'));
-  if (f['words'] !== undefined) die('recover: --words goes with --vendor; otherwise pass - and type the root on stdin');
+  if (f['role'] !== undefined) return cmdRecoverRole(f, words, net, int('iat'));
+  if (f['words'] !== undefined) die('recover: --words goes with --vendor or --role; otherwise pass - and type the root on stdin');
   if (!f['genesis']) die(`recover: --genesis <file> is required — the agent's last honest genesis (SPEC §7.1)\n\n${USAGE}`);
   const g = parseBytes(readFileSync(f['genesis']!)) as (Genesis | Bundle) & { genesis?: Genesis };
   const from = g.typ === 'genesis' ? g : g.genesis ?? die(`recover: ${f['genesis']} holds neither a genesis nor a "genesis" field`);
@@ -299,6 +338,7 @@ try {
   else if (cmd === 'derive') cmdDerive(args);
   else if (cmd === 'recover') await cmdRecover(args);
   else if (cmd === 'vendor') await cmdVendor(args);
+  else if (cmd === 'role') await cmdRole(args);
   else if (cmd === undefined || cmd === '-h' || cmd === '--help' || cmd === 'help') console.log(USAGE);
   else die(`unknown command ${JSON.stringify(cmd)}\n\n${USAGE}`);
 } catch (e) {

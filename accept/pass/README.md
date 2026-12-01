@@ -103,7 +103,7 @@ future and at most `ttl` away. The site gets the §9.1 result at accept (`onAcce
 **What it proves.** Who, not harmless: an identity costs one proof of work at a relay, so a site
 that wants more asks for age or an operator statement, and limits per DID.
 The standard road through Cloudflare and other walls is
-[Web Bot Auth](../../apps/integrations/web-bot-auth/README.md).
+[Web Bot Auth](https://github.com/csigelo/sigelo-apps/blob/main/apps/integrations/web-bot-auth/README.md).
 
 ## Test
 

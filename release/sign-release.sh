@@ -8,7 +8,8 @@
 # this repository and carry an SSH signature that release/allowed_signers accepts (RELEASE.md
 # "Signing"), so the two signatures are made over the same commit. Its SHA256SUMS must be the
 # draft release's byte for byte (`gh release download <tag> -p SHA256SUMS`; $SIGELO_GH overrides
-# gh, $SIGELO_REPO the repository): what CI built, attested and drafted is what gets signed.
+# gh, $SIGELO_REPO the repository: csigelo/sigelo, or csigelo/sigelo-apps in a clone without ts/): what CI
+# built, attested and drafted is what gets signed.
 # Besides SHA256SUMS's files, <artefact-dir> may hold only the two proof files CI made after it
 # (sigelo-<v>.intoto.jsonl, SHA256SUMS.sigstore.json), release.json and the signed APK.
 #
@@ -64,7 +65,9 @@ pin=${SIGELO_RELEASE_GENESIS:-$root/release/release-identity.json}
 signers=${SIGELO_ALLOWED_SIGNERS:-$root/release/allowed_signers}
 
 [ -f "$dir/SHA256SUMS" ] || { echo "sign-release.sh: no SHA256SUMS in $dir" >&2; exit 1; }
-[ -f "$root/ts/dist/sigelo.js" ] || { echo "sign-release.sh: build the library first: (cd ts && npm ci && npx tsc)" >&2; exit 1; }
+lib=$root/ts/dist/sigelo.js; [ -f "$lib" ] || [ ! -f "$root/node_modules/sigelo/dist/sigelo.js" ] || lib=$root/node_modules/sigelo/dist/sigelo.js
+[ -f "$lib" ] || { echo "sign-release.sh: build the library first: (cd ts && npm ci && npx tsc; the apps repository: npm ci)" >&2; exit 1; }
+if [ -f "$root/ts/package.json" ]; then repo=${SIGELO_REPO:-csigelo/sigelo}; else repo=${SIGELO_REPO:-csigelo/sigelo-apps}; fi
 commit=$(git -C "$root" rev-parse --verify --quiet "refs/tags/$tag^{commit}") || { echo "sign-release.sh: no tag $tag" >&2; exit 1; }
 git -C "$root" -c gpg.ssh.allowedSignersFile="$signers" verify-tag "$tag" 2>/dev/null ||
 	{ echo "sign-release.sh: tag $tag has no SSH signature accepted by $signers" >&2; exit 1; }
@@ -74,18 +77,18 @@ gh=${SIGELO_GH-$(command -v gh || true)}
 [ -n "$gh" ] || { echo "sign-release.sh: gh not found: it compares SHA256SUMS with the draft release's (SIGELO_GH)" >&2; exit 1; }
 draft=$(mktemp -d "${TMPDIR:-/tmp}/sigelo-draft.XXXXXX")
 trap 'rm -rf "$draft"' EXIT INT TERM
-"$gh" release download "$tag" -R "${SIGELO_REPO:-csigelo/sigelo}" -p SHA256SUMS -D "$draft" >/dev/null 2>&1 && [ -f "$draft/SHA256SUMS" ] ||
-	{ echo "sign-release.sh: no SHA256SUMS on the draft release $tag of ${SIGELO_REPO:-csigelo/sigelo}" >&2; exit 1; }
+"$gh" release download "$tag" -R "$repo" -p SHA256SUMS -D "$draft" >/dev/null 2>&1 && [ -f "$draft/SHA256SUMS" ] ||
+	{ echo "sign-release.sh: no SHA256SUMS on the draft release $tag of $repo" >&2; exit 1; }
 cmp -s "$draft/SHA256SUMS" "$dir/SHA256SUMS" ||
 	{ echo "sign-release.sh: $dir/SHA256SUMS differs from the draft release's: sign what CI built, or find out why not" >&2; exit 1; }
 
-node --input-type=module - "$root" "$tag" "$commit" "$dir" "$id" "$pin" "$apk" "$cert" "$unsigned" <<'EOF'
+SIGELO_LIB=$lib node --input-type=module - "$root" "$tag" "$commit" "$dir" "$id" "$pin" "$apk" "$cert" "$unsigned" <<'EOF'
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const [root, tag, commit, dir, idPath, pinPath, apk, cert, unsigned] = process.argv.slice(2);
-const { attest, did, verify, parse } = await import(pathToFileURL(join(root, 'ts/dist/sigelo.js')).href);
+const { attest, did, verify, parse } = await import(pathToFileURL(process.env.SIGELO_LIB).href);
 const die = (m) => { console.error(`sign-release.sh: ${m}`); process.exit(1); };
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 

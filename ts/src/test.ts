@@ -8,7 +8,7 @@
  * JSON, and every negative case is rejected for the stated reason.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +20,7 @@ import { JcsError, RawNumber } from './jcs.js';
 import {
   agentIdentitySeed, decodeMoneroWords, delegateIdentitySeed, deriveIdentity, deriveRoot, encodeMoneroWords, identitySeed, k, keeperRoot,
   mnemonicFromRoot, newRoot, newRootBytes, parseRoot, recoveryCommitment, recoveryPublicKey, recoverySeed, rootFromMnemonic,
-  vaultFromRoot, vendorRecoveryCommitment, vendorRecoverySeed, vendorSeed, walletFromRoot,
+  roleRecoveryPublicKey, roleRecoverySeed, vaultFromRoot, vendorRecoveryCommitment, vendorRecoverySeed, vendorSeed, walletFromRoot,
 } from './keys.js';
 import { MONERO_WORDS } from './monero-words.js';
 import {
@@ -363,17 +363,24 @@ for (const [cp, bad] of [
       const x = spawnSync(process.argv[0]!, [join(root, script), f, String(b.now)], {});
       return { code: x.status, err: String(x.stderr).trim() };
     };
-    for (const [where, bytes] of cases) {
-      const f = join(tmp, 'b.json');
-      writeFileSync(f, bytes, {});
-      const one = entry('tools/sim/verify-one.mjs', f), cli = entry('apps/integrations/skills-cli/sigelo/verify.mjs', f);
-      t(`tools/sim/verify-one.mjs: invalid UTF-8 in the ${where} is REJECT: parse, as sigelo-verify says (${one.err})`,
-        one.code === 1 && one.err === 'REJECT: parse: invalid UTF-8 in document');
-      t(`skills-cli verify.mjs: the same (${cli.err})`, cli.code === 1 && cli.err === 'sigelo verify: parse: invalid UTF-8 in document');
+    // The two readers are the apps repository's (tools/sim, apps/integrations/skills-cli) and import
+    // sigelo by name (the root's npm ci): checked where a tree holds them both, else SKIP.
+    const readers = ['tools/sim/verify-one.mjs', 'apps/integrations/skills-cli/sigelo/verify.mjs'];
+    if (!readers.every((r) => existsSync(join(root, r))) || !existsSync(join(root, 'node_modules', 'sigelo'))) {
+      console.log(`SKIP the D3 readers (${readers.join(', ')}): ${readers.every((r) => existsSync(join(root, r))) ? 'npm ci at the root first (they import sigelo by name)' : 'not in this tree (the apps repository)'}`);
+    } else {
+      for (const [where, bytes] of cases) {
+        const f = join(tmp, 'b.json');
+        writeFileSync(f, bytes, {});
+        const one = entry(readers[0]!, f), cli = entry(readers[1]!, f);
+        t(`tools/sim/verify-one.mjs: invalid UTF-8 in the ${where} is REJECT: parse, as sigelo-verify says (${one.err})`,
+          one.code === 1 && one.err === 'REJECT: parse: invalid UTF-8 in document');
+        t(`skills-cli verify.mjs: the same (${cli.err})`, cli.code === 1 && cli.err === 'sigelo verify: parse: invalid UTF-8 in document');
+      }
+      writeFileSync(join(tmp, 'ok.json'), enc(text), {});
+      const good = spawnSync(process.argv[0]!, [join(root, readers[0]!), join(tmp, 'ok.json'), String(b.now)], {});
+      t('tools/sim/verify-one.mjs: the valid bundle still gives the §9.1 result', good.status === 0 && same(JSON.parse(String(good.stdout)), b.expect));
     }
-    writeFileSync(join(tmp, 'ok.json'), enc(text), {});
-    const good = spawnSync(process.argv[0]!, [join(root, 'tools/sim/verify-one.mjs'), join(tmp, 'ok.json'), String(b.now)], {});
-    t('tools/sim/verify-one.mjs: the valid bundle still gives the §9.1 result', good.status === 0 && same(JSON.parse(String(good.stdout)), b.expect));
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
 
@@ -1673,6 +1680,45 @@ try {
     rejects('vendor: a refused write leaves nothing behind', () => vendor({ S: SC, n: 0, out: vout }), 'refusing to overwrite');
   } finally {
     rmSync(vTmp, { recursive: true, force: true });
+  }
+}
+
+// --- a named identity's recovery from the words (sigelo-offline role, recover --role; keys.ts roleRecoverySeed).
+{
+  const rTmp = mkdtempSync(join(tmpdir(), 'sigelo-role-'));
+  try {
+    const run = (args: string[], input?: string) => { const x = spawnSync(process.argv[0]!, [OFFLINE, ...args], { input }); return { code: x.status, out: x.stdout.toString(), err: x.stderr.toString() }; };
+    const recC = roleRecoverySeed(SC, 'community'), recO = roleRecoverySeed(SC, 'relay-operator');
+    const c = run(['role', 'community'], scWords + '\n'), co: Any = c.code === 0 ? JSON.parse(c.out) : {};
+    t('role CLI: { role, recovery_key, recovery_commitment } of k(S, "sigelo/v1/role/community/recovery/ed25519"), nothing secret out',
+      c.code === 0 && same(Object.keys(co).sort(), ['recovery_commitment', 'recovery_key', 'role']) && co.role === 'community' &&
+      bytesToHex(recC) === bytesToHex(k(SC, 'sigelo/v1/role/community/recovery/ed25519')) && co.recovery_key === roleRecoveryPublicKey(SC, 'community') &&
+      co.recovery_key === encodeKey(ed.getPublicKey(recC)) && co.recovery_commitment === commitmentOf(co.recovery_key) &&
+      !leaks(c.out + c.err, SChex, scWords, recHex) && !(c.out + c.err).includes(bytesToHex(recC)));
+    const keys = [recC, recO, recoverySeed(SC), vendorRecoverySeed(SC), roleRecoverySeed(hexToBytes(VAULT_VECTORS[1]!.seed), 'community')].map(bytesToHex);
+    t('role: one recovery key per name and per root, none the root\'s or the vendor\'s (nothing published links them)', new Set(keys).size === keys.length);
+    // The identity's key is made where it lives (sigelo-agent init --recovery <recovery_key>); the words recover it.
+    const id = keygen({ seed: new Uint8Array(32).fill(7), recovery: co.recovery_commitment });
+    const gFile = join(rTmp, 'community.init.json');
+    writeFileSync(gFile, JSON.stringify({ did: id.did, genesis: id.genesis }));
+    const thief = keygen({ seed: new Uint8Array(32).fill(8), recovery: co.recovery_commitment });
+    const thiefRot = rotate({ genesis: id.genesis, next_genesis: thief.genesis, iat: NOW, reason: 'voluntary', secret: id.secret, next_secret: thief.secret });
+    const r = run(['recover', '--role', 'community', '--genesis', gFile, '--iat', String(NOW - 60), '-'], scWords + '\n'), ro: Any = r.code === 0 ? JSON.parse(r.out) : {};
+    const chain = (rotations: unknown[]) => verify({ v: VERSION, typ: 'bundle', genesis: id.genesis, rotations, bindings: [], attestations: [], issuers: [] } as Bundle, NOW);
+    t('recover --role community: a recovery rotation by the role\'s key to a fresh key, the commitment kept; it beats a thief\'s voluntary rotation; no secret but the new key out',
+      r.code === 0 && same(Object.keys(ro).sort(), ['did', 'identity_seed_hex', 'rotation']) && ro.rotation.body.reason === 'recovery' &&
+      ro.rotation.body.recovery_key === co.recovery_key && ro.rotation.next_genesis.recovery === co.recovery_commitment && chain([ro.rotation]).did === ro.did &&
+      chain([thiefRot, ro.rotation]).did === ro.did && chain([ro.rotation]).chain[0] === id.did && !leaks(r.out + r.err, SChex, scWords, recHex) && !(r.out + r.err).includes(bytesToHex(recC)));
+    const wrongRole = run(['recover', '--role', 'relay-operator', '--genesis', gFile, '-'], scWords + '\n');
+    const rootOn = run(['recover', '--genesis', gFile, '-'], scWords + '\n');
+    const bad = run(['role', 'Vendor'], scWords + '\n'), ven = run(['role', 'vendor'], scWords + '\n'), argv = run(['role', 'community', ...scWords.split(' ')]);
+    const both = run(['recover', '--role', 'community', '--vendor', '--n', '1', '--genesis', gFile, '-'], scWords + '\n'), extra = run(['recover', '--role', 'community', '--n', '1', '--genesis', gFile, '-'], scWords + '\n');
+    t('role: another role\'s key or the root\'s cannot recover it; a bad name, vendor, words in argv, --vendor with --role, a derived --n are refused (exit 2, nothing on stdout)',
+      wrongRole.code === 2 && wrongRole.err.includes('does not hash') && rootOn.code === 2 && rootOn.err.includes('does not hash') && bad.code === 2 && bad.err.includes('not a role name') &&
+      ven.code === 2 && argv.code === 2 && !argv.err.includes(scWords.split(' ').slice(0, 2).join(' ')) && both.code === 2 && extra.code === 2 && extra.err.includes('--n') &&
+      [wrongRole, rootOn, bad, ven, argv, both, extra].every((x) => x.out === ''));
+  } finally {
+    rmSync(rTmp, { recursive: true, force: true });
   }
 }
 

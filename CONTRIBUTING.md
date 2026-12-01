@@ -6,4 +6,4 @@
 - Keep one change per pull request, and say why in its description.
 - Changes to `SPEC.md` or `test-vectors.json` start as an issue.
 - There is no outside review yet. Read the code and test it yourself before you rely on it.
-- Security problems never go in an issue: see [SECURITY.md](SECURITY.md).
+- Security problems never go in an issue: see [SECURITY.md](https://github.com/csigelo/sigelo/blob/main/SECURITY.md).

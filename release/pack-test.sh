@@ -20,6 +20,9 @@
 #      socket, an identity made in it (SIGELO_KEY_PROVIDER=agent) signs, then it is stopped.
 #   3. Go: `go build ./cmd/sigelo-verify` from the source archive, `--conformance` with it and
 #      with the prebuilt binary for this host, and `sha256sum -c SHA256SUMS`.
+# One script in both repositories, over what dist holds: in csigelo/sigelo's (sigelo-<v>.tgz and Go,
+# no app tarball) 1 installs sigelo alone and 2 is 2d alone, on a bundle the library makes; in the
+# apps repository's (no sigelo tarball, no Go) sigelo@<v> comes from the registry beside the seven, and 3 is skipped.
 # Every check prints `ok …`; the first failure prints `FAIL …` and exits 1. The last line is
 # `ALL PASS (<n> checks)`. Needs node ≥ 22.18, npm, go, and the registry for @noble/* (retried).
 set -eu
@@ -40,7 +43,14 @@ else
 	"$root/release/build.sh" "$dist" > "$work/build.log" 2>&1 || { cat "$work/build.log" >&2; fail "release/build.sh"; }
 	ok "release/build.sh → $(ls "$dist" | wc -l | tr -d ' ') files"
 fi
-v=$(node -p 'require(process.argv[1]).version' "$root/ts/package.json")
+lead=ts; [ -f "$root/ts/package.json" ] || lead=apps/agent
+v=$(node -p 'require(process.argv[1]).version' "$root/$lead/package.json")
+apps=0; [ -f "$dist/sigelo-agent-$v.tgz" ] && apps=1
+lib=0; [ -f "$dist/sigelo-$v.tgz" ] && lib=1
+tgzs=
+for t in sigelo sigelo-contact sigelo-spend sigelo-agent sigelo-mcp sigelo-recovery-kit sigelo-key-agent sigelo-transfer; do
+	[ -f "$dist/$t-$v.tgz" ] && tgzs="$tgzs $t"
+done
 case $(uname -s) in Linux) os=linux ;; Darwin) os=darwin ;; *) os=windows ;; esac
 case $(uname -m) in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) arch=$(uname -m) ;; esac
 
@@ -48,12 +58,13 @@ case $(uname -m) in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) 
 (cd "$dist" && if command -v sha256sum >/dev/null 2>&1; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi) > "$work/sums.log" 2>&1 \
 	|| { cat "$work/sums.log" >&2; fail "sha256sum -c SHA256SUMS"; }
 ok "SHA256SUMS: $(wc -l < "$dist/SHA256SUMS" | tr -d ' ') files verified"
-for t in sigelo sigelo-contact sigelo-spend sigelo-agent sigelo-mcp sigelo-recovery-kit sigelo-key-agent sigelo-transfer; do
+for t in $tgzs; do
 	m=$(tar -xzOf "$dist/$t-$v.tgz" package/package.json)
 	printf '%s' "$m" | grep -q '"file:' && fail "$t-$v.tgz: file: dependency in the packed manifest"
 	printf '%s' "$m" | grep -q '"private": *true' && fail "$t-$v.tgz: private"
 	tar -tzf "$dist/$t-$v.tgz" | grep -qx 'package/LICENSE' || fail "$t-$v.tgz: no LICENSE"
 done
+if [ $apps = 1 ]; then
 dep=$(tar -xzOf "$dist/sigelo-agent-$v.tgz" package/package.json | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>console.log(JSON.parse(s).dependencies["sigelo-contact"]))')
 [ "$dep" = "^$v" ] || fail "sigelo-agent-$v.tgz depends on sigelo-contact $dep, not ^$v"
 # sigelo-transfer: its two modules and README, never its tests; werift exactly the version dtls-verify.mjs is written for.
@@ -64,6 +75,9 @@ w=$(tar -xzOf "$dist/sigelo-transfer-$v.tgz" package/package.json | node -e 'let
 wv=$(tar -xzOf "$dist/sigelo-transfer-$v.tgz" package/dtls-verify.mjs | sed -n "s/^export const WERIFT = '\([0-9.]*\)';/\1/p")
 [ -n "$wv" ] && [ "$w" = "$wv" ] || fail "sigelo-transfer-$v.tgz: werift \"$w\", dtls-verify.mjs is written for \"$wv\""
 ok "packed manifests: no file: dependency, none private, LICENSE in each; sigelo-agent depends on sigelo-contact ^$v; sigelo-transfer: rtc.mjs, dtls-verify.mjs, no tests, werift $w exactly"
+else
+ok "packed manifest: no file: dependency, not private, LICENSE in it ($tgzs)"
+fi
 
 # 1. A consumer with nothing but the tarballs.
 c=$work/consumer
@@ -79,10 +93,12 @@ unset SIGELO_IDENTITY SIGELO_WALLET_URL SIGELO_WALLET_TOKEN SIGELO_WALLET_CONFIG
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR 2>/dev/null || true
 cd "$c"
 printf '{ "name": "consumer", "private": true, "type": "module" }\n' > package.json
-retry npm install --no-audit --no-fund --silent \
-	"$dist/sigelo-$v.tgz" "$dist/sigelo-contact-$v.tgz" "$dist/sigelo-spend-$v.tgz" "$dist/sigelo-agent-$v.tgz" "$dist/sigelo-mcp-$v.tgz" "$dist/sigelo-recovery-kit-$v.tgz" "$dist/sigelo-key-agent-$v.tgz" "$dist/sigelo-transfer-$v.tgz" \
-	> "$work/install.log" 2>&1 || { cat "$work/install.log" >&2; fail "npm install of the eight tarballs"; }
-for p in sigelo sigelo-contact sigelo-spend sigelo-agent sigelo-mcp sigelo-recovery-kit sigelo-key-agent sigelo-transfer; do
+# the tarballs; in the apps repository's dist, sigelo itself from the registry, at exactly <v>
+set --; for t in $tgzs; do set -- "$@" "$dist/$t-$v.tgz"; done
+[ $lib = 1 ] || set -- "sigelo@$v" "$@"
+retry npm install --no-audit --no-fund --silent "$@" \
+	> "$work/install.log" 2>&1 || { cat "$work/install.log" >&2; fail "npm install of the tarballs"; }
+for p in sigelo $tgzs; do
 	[ -L "node_modules/$p" ] && fail "node_modules/$p is a link, not an install"
 	[ -f "node_modules/$p/package.json" ] || fail "node_modules/$p missing"
 done
@@ -90,7 +106,8 @@ done
 [ -z "$(find node_modules -mindepth 3 -path '*/node_modules/sigelo/package.json')" ] || fail "a nested second copy of sigelo"
 [ -z "$(find node_modules -mindepth 3 -path '*/node_modules/sigelo-contact/package.json')" ] || fail "a nested second copy of sigelo-contact"
 [ -z "$(find node_modules -mindepth 3 -path '*/node_modules/sigelo-agent/package.json')" ] || fail "a nested second copy of sigelo-agent"
-ok "npm install of the eight tarballs in $c (one shared sigelo $v, one sigelo-contact, one sigelo-agent)"
+ok "npm install of the tarballs ($tgzs) in $c (one shared sigelo $v, one sigelo-contact, one sigelo-agent)"
+if [ $apps = 1 ]; then
 # sigelo-contact finds sigelo-transfer beside it, with its DTLS checks in place (TURN_OK; else it would not load).
 out=$(node --input-type=module -e "const { pathToFileURL } = await import('node:url'); const m = await import(pathToFileURL(process.argv[1]).href); const r = await m.loadRtc(); console.log(r ? 'TURN_OK ' + r.TURN_OK : 'none')" "$c/node_modules/sigelo-contact/transfer-node.mjs" 2>&1)
 [ "$out" = 'TURN_OK true' ] || fail "sigelo-contact's loadRtc() beside sigelo-transfer: $out"
@@ -120,8 +137,10 @@ set +e; out=$(npx sigelo-agent accept sgl1x 2>&1); rc=$?; set -e
 [ $rc -eq 1 ] && printf '%s' "$out" | grep -q 'code_length' || fail "npx sigelo-agent accept sgl1x (exit $rc): $out"
 ok "npx sigelo-agent contacts → no contacts yet; accept sgl1x → code_length (the installed sigelo-contact ran)"
 # The same as `npm i -g sigelo-agent`: a global install into a prefix of its own, its dependencies
-# met by the sigelo and sigelo-contact tarballs installed with it.
-retry npm install -g --prefix "$work/prefix" --no-audit --no-fund --silent "$dist/sigelo-$v.tgz" "$dist/sigelo-contact-$v.tgz" "$dist/sigelo-agent-$v.tgz" "$dist/sigelo-transfer-$v.tgz" \
+# met by the sigelo-contact tarball installed with it, and sigelo's (in the apps repository's dist, none:
+# sigelo@^<v> from the registry).
+gl=; [ $lib = 0 ] || gl="$dist/sigelo-$v.tgz"
+retry npm install -g --prefix "$work/prefix" --no-audit --no-fund --silent $gl "$dist/sigelo-contact-$v.tgz" "$dist/sigelo-agent-$v.tgz" "$dist/sigelo-transfer-$v.tgz" \
 	> "$work/global.log" 2>&1 || { cat "$work/global.log" >&2; fail "npm install -g --prefix of sigelo-agent"; }
 g=$work/prefix/bin/sigelo-agent; [ -e "$g" ] || g=$work/prefix/sigelo-agent.cmd   # Windows puts the shims in the prefix
 set +e; out=$("$g" invite --help 2>&1); rc=$?; set -e
@@ -210,6 +229,7 @@ mv node_modules/sigelo-contact "$work/sigelo-contact.aside"
 mkdir -p "$work/node_modules/sigelo-contact" && cp "$work/sigelo-contact.aside/package.json" "$work/node_modules/sigelo-contact/"
 for f in carrier kdf invite; do printf "import { writeFileSync } from 'node:fs'; writeFileSync('%s', 'x');\n" "$work/above-ran" > "$work/node_modules/sigelo-contact/$f.mjs"; done
 set +e; out=$(npx sigelo-agent contacts 2>&1); rc=$?; set -e
+out=$(printf '%s\n' "$out" | grep -v '^npm notice ' || true)   # npm 12 notes each npx run on stderr
 [ $rc -eq 1 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ] && printf '%s' "$out" | grep -q 'need sigelo-contact, which comes with sigelo-agent: reinstall sigelo-agent' \
 	&& printf '%s' "$out" | grep -q 'not loading .*node_modules.sigelo-contact, outside this package' || fail "sigelo-agent contacts without sigelo-contact (exit $rc): $out"
 out=$(printf '%s\n' "$req" | head -3 | npx sigelo-mcp 2>"$work/mcp.err") || { cat "$work/mcp.err" >&2; fail "npx sigelo-mcp without sigelo-contact"; }
@@ -220,7 +240,16 @@ rm -r "$work/node_modules"
 mv "$work/sigelo-contact.aside" node_modules/sigelo-contact
 ok "without sigelo-contact, one above the install: sigelo-agent contacts → exit 1, one line (reinstall sigelo-agent, names it); sigelo-mcp → no contact tools, one stderr line; neither ran it"
 
-# 2d. sigelo (the library and sigelo-offline)
+fi
+# 2d. sigelo (the library and sigelo-offline). In the protocol's dist, the bundle is the library's own.
+if [ $apps = 0 ]; then
+	d=$(node --input-type=module -e '
+import { keygen } from "sigelo";
+import { writeFileSync } from "node:fs";
+const g = keygen({ recovery: "sha256:" + "0".repeat(64) });
+writeFileSync(process.argv[1], JSON.stringify({ v: "sigelo/0", typ: "bundle", genesis: g.genesis, rotations: [], bindings: [], attestations: [], issuers: [] }));
+console.log(g.did);' "$work/bundle.json" 2>"$work/lib.err") || { cat "$work/lib.err" >&2; fail "import { keygen } from 'sigelo'"; }
+fi
 npx sigelo-offline new 2>/dev/null | grep -qE "^mnemonic +([a-z]+ ){24}[a-z]+\$" || fail "npx sigelo-offline new: no 25 words"
 ok "npx sigelo-offline new prints a 25-word root"
 node --input-type=module -e '
@@ -233,6 +262,7 @@ if (did(g.genesis) !== g.did || !g.did.startsWith("did:sigelo:")) process.exit(1
 	|| { cat "$work/lib.err" >&2; fail "import from 'sigelo': verify the agent's bundle"; }
 ok "import { verify } from 'sigelo': the agent's bundle verifies to $d"
 
+if [ $apps = 1 ]; then
 # 2e. sigelo-recovery-kit: its own checks, run from the installed copy (scratch directories only;
 #     the real-age ceremony part SKIPs where age, age-keygen or util-linux script are missing)
 (cd "$c" && sh node_modules/sigelo-recovery-kit/test/run.sh) > "$work/kit.log" 2>&1 || { cat "$work/kit.log" >&2; fail "sigelo-recovery-kit test/run.sh from the installed copy"; }
@@ -252,8 +282,10 @@ out=$(SIGELO_KEY_AGENT=$ka/agent.sock SIGELO_IDENTITY=$ka/id.json npx sigelo-age
 printf '%s' "$out" | grep -q '"signs": true' && grep -q '"provider": "agent"' "$ka/id.json" && ! grep -q '"secret": "[0-9a-f]' "$ka/id.json" || fail "keys status through the key agent: $out"
 kill "$kapid"; wait "$kapid" 2>/dev/null || true
 ok "sigelo-key-agent from the install: install-unit --print, start, init (provider agent, no key in the file), keys status signs, stopped"
+fi
 
-# 3. Go
+# 3. Go (the protocol's dist)
+if [ -f "$dist/sigelo-verify-src-$v.tar.gz" ]; then
 mkdir -p "$work/go"
 tar -xzf "$dist/sigelo-verify-src-$v.tar.gz" -C "$work/go"
 src=$work/go/sigelo-verify-src-$v
@@ -271,6 +303,9 @@ if [ -f "$bin" ]; then
 	ok "prebuilt $(basename "$bin") verifies the npm-installed agent's bundle → $d"
 else
 	echo "skip no prebuilt binary for $os/$arch"
+fi
+else
+	echo "skip Go: no sigelo-verify-src-$v.tar.gz in $dist (the apps repository's release)"
 fi
 
 echo "ALL PASS ($n checks)"

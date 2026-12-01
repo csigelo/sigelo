@@ -1,45 +1,39 @@
 # Cutting a release
 
-Artefacts are built from the PUBLIC tree (Go module path rewritten), never the private one.
-`<v>` is the package version, the same in every package.json; `$S` a scratch directory.
+Two repositories, one `<v>`: the protocol (csigelo/sigelo, clone ../sigelo-public), then the apps
+(csigelo/sigelo-apps, ../sigelo-apps-public), which take `sigelo@<v>` from npm. Artefacts are built
+from a PUBLIC clone, never the private tree. `$S`: a scratch directory.
 
 1. Private repo: every package.json, lockfile and `apps/integrations/mcp/server.json` at `<v>`; go/go.mod
-   `toolchain` at the latest Go patch (build.sh enforces it);
-   CHANGELOG.md `## v<v> — <date>`; VERSIONING.md status line; site
-   footnotes; apps/android/app/build.gradle `versionName '<v>'`, `versionCode` + 1 (apps/android/FDROID.md).
-   `node site/build.mjs && node site/test/run.mjs`, `node apps/plugins/build.mjs --check` and
-   `sh release/test-release.sh` pass. Commit.
-2. Sync and push ("Sync commands", `--check-public` first).
+   `toolchain` at the latest Go patch (build.sh enforces it); CHANGELOG.md `## v<v> — <date>`;
+   VERSIONING.md status line; site footnotes; apps/android/app/build.gradle `versionName '<v>'`,
+   `versionCode` + 1 (apps/android/FDROID.md). `node site/build.mjs && node site/test/run.mjs`,
+   `node apps/plugins/build.mjs --check` and `sh release/test-release.sh` pass. Commit.
+2. Protocol: sync and push ("Sync commands", `--check-public` first; not `--apps` yet).
 3. In ../sigelo-public at that commit: `sh release/build.sh $S/a`, `sh release/build.sh $S/b`;
-   `cmp $S/a/SHA256SUMS $S/b/SHA256SUMS` must be silent. `sh release/pack-test.sh $S/a` must end
-   `ALL PASS (<n> checks)`. The artefacts hash the same on any host (normalize-tgz.mjs
-   rewrites the gzip).
-4. Tag that commit twice, `v<v>` and `go/v<v>` (VERSIONING §4):
+   `cmp $S/a/SHA256SUMS $S/b/SHA256SUMS` silent; `sh release/pack-test.sh $S/a` ends `ALL PASS (<n> checks)`.
+4. Tag that commit `v<v>` and `go/v<v>` (VERSIONING §4):
    `TZ=UTC GIT_COMMITTER_DATE="$(date -u +%s) +0000" git -c user.name=csigelo -c
    user.email=contact@sigelo.io -c gpg.format=ssh -c user.signingkey=~/.ssh/sigelo_release_signing tag -s v<v> -m '…'`,
-   the message's last line `sha256sums: <sha256 of $S/a/SHA256SUMS>`.
-   `git cat-file -p v<v>` must show `+0000`. `git push origin v<v> go/v<v>`: release.yml builds,
-   attests and makes the pre-release (no APK, no release.json).
-   The APK, signed offline into `$S/a/sigelo-<v>.apk` (apk-ceremony.md, "Each release"):
-   `sh release/sign-release.sh v<v> $S/a --apk $S/a/sigelo-<v>.apk <cert_sha256> --unsigned
-   <unsigned.apk>` writes `$S/a/release.json`; it refuses a SHA256SUMS other than the pre-release's.
-5. `gh release upload v<v> $S/a/sigelo-<v>.apk $S/a/release.json`, `sh release/verify-release.sh
-   --strict v<v>`, then `gh release edit v<v> --prerelease=false --latest`.
-6. Prove it from nothing: in a scratch GOPATH,
-   `GOFLAGS=-mod=mod go install github.com/csigelo/sigelo/go/cmd/sigelo-verify@v<v>`
-   (`GOPROXY=direct` if the proxy lags), `sigelo-verify --conformance test-vectors.json` on the
-   released file; `gh release download` one binary, check it against SHA256SUMS.
-7. Read the tag's conformance.yml run
-   (`api.github.com/repos/csigelo/sigelo/actions/runs?event=push&branch=v<v>`); run
-   `gh workflow run macos.yml -R csigelo/sigelo --ref v<v>` (re-run if cancelled); record both.
-
-
-8. npm: dispatch `gh workflow run npm-publish.yml -R csigelo/sigelo -f tag=v<v>`
-   (OIDC, npm 11.21.1): rebuilds the tag, waits ≤ 30 min for step 5, publishes
-   only if SHA256SUMS equals the release's; idempotent; a Rekor 409 re-signs. No trusted publisher (a new
-   package): before step 4's push, `npm publish $S/a/<pkg>-<v>.tgz` (temporary-userconfig token;
-   `sigelo` first, `sigelo-contact` second; 0.1.21: `sigelo-transfer` before dispatching, trusted publisher after).
-9. `gh workflow run mcp-registry.yml -R csigelo/sigelo`; `site/deploy/mirror-release.sh v<v>
+   the message's last line `sha256sums: <sha256 of $S/a/SHA256SUMS>`; `git cat-file -p v<v>` shows
+   `+0000`. `git push origin v<v> go/v<v>`: release.yml builds, attests, makes the pre-release.
+   `sh release/sign-release.sh v<v> $S/a` writes `$S/a/release.json` (refuses another SHA256SUMS).
+5. `gh release upload v<v> $S/a/release.json`, `sh release/verify-release.sh --strict v<v>`, then
+   `gh release edit v<v> --prerelease=false --latest`.
+6. From nothing, in a scratch GOPATH: `GOFLAGS=-mod=mod go install
+   github.com/csigelo/sigelo/go/cmd/sigelo-verify@v<v>` (`GOPROXY=direct` if the proxy lags),
+   `sigelo-verify --conformance test-vectors.json`; one `gh release download` binary against SHA256SUMS.
+7. Read the tag's conformance.yml run; `gh workflow run macos.yml -R csigelo/sigelo --ref v<v>`; record both.
+8. `gh workflow run npm-publish.yml -R csigelo/sigelo -f tag=v<v>` publishes `sigelo` (OIDC, npm
+   11.21.1; only if SHA256SUMS equals the release's; idempotent). `npm view sigelo@<v>` before step 9.
+9. Apps: `--apps` sync and push. In ../sigelo-apps-public (`npm ci`): steps 3-5 with `$S/p`, `$S/q`
+   (one tag, `v<v>`; release-apps.yml builds the unsigned APK beside); the APK, signed offline into
+   `$S/p/sigelo-<v>.apk` (apk-ceremony.md): `sh release/sign-release.sh v<v> $S/p --apk
+   $S/p/sigelo-<v>.apk <cert_sha256> --unsigned <unsigned.apk>`; `gh release upload v<v>
+   $S/p/sigelo-<v>.apk $S/p/release.json`; verify, latest; then `gh workflow run npm-publish.yml -R
+   csigelo/sigelo-apps -f tag=v<v>` (the seven). A new package has no trusted publisher: `npm publish
+   <pkg>-<v>.tgz` once by token, add the publisher, dispatch.
+10. `gh workflow run mcp-registry.yml -R csigelo/sigelo-apps`; `site/deploy/mirror-release.sh v<v>
    <host-alias>`; commit its SHA256SUMS; deploy.
 
 ## Nightly on the maintainer's host
@@ -77,9 +71,8 @@ From the private repository, `A='csigelo <csigelo@users.noreply.github.com>'`:
 ```sh
 sh release/publish.sh --check-public
 SIGELO_AUTHOR="$A" SIGELO_GO_MODULE=github.com/csigelo/sigelo/go sh release/publish.sh
-SIGELO_AUTHOR="$A" sh release/publish.sh --relay ../sigelo-relay-public
-GIT_SSH_COMMAND='ssh -i ~/.ssh/sigelo_ed25519 -o IdentitiesOnly=yes' git -C ../sigelo-public push
+SIGELO_AUTHOR="$A" sh release/publish.sh --apps ../sigelo-apps-public
+for r in sigelo-public sigelo-apps-public; do GIT_SSH_COMMAND='ssh -i ~/.ssh/sigelo_ed25519 -o IdentitiesOnly=yes' git -C ../$r push; done
 ```
 
-Never exported: internal planning.
-`--relay` exports `relay/` alone (csigelo/sigelo-relay), pushed the same way.
+Never exported: internal planning. `--apps` pins npm `sigelo@<v>`.
