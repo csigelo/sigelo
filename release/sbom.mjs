@@ -22,7 +22,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // The package directories release/build.sh packs (its npm loop).
-const PACKAGES = ['ts', 'apps/contact', 'apps/keeper', 'apps/agent', 'apps/integrations/mcp', 'apps/kit', 'apps/keyagent', 'apps/transfer'];
+// The packages this tree holds (csigelo/sigelo: ts/; the apps repository: the other seven).
+// The lockstep npm names: in a package without a lockfile, a dependency on one of them at ^<v> is a
+// sibling too (the apps repository's apps/kit takes `sigelo` from the registry at ^<v>, released with it).
+const LOCKSTEP = ['sigelo', 'sigelo-contact', 'sigelo-spend', 'sigelo-agent', 'sigelo-mcp', 'sigelo-recovery-kit', 'sigelo-key-agent', 'sigelo-transfer'];
+const ALL = ['ts', 'apps/contact', 'apps/keeper', 'apps/agent', 'apps/integrations/mcp', 'apps/kit', 'apps/keyagent', 'apps/transfer'];
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 const die = (m) => { console.error(`sbom.mjs: ${m}`); process.exit(1); };
@@ -33,7 +37,8 @@ const json = (f) => JSON.parse(readFileSync(f, 'utf8'));
 const commit = run('git', ['-C', root, 'rev-parse', 'HEAD'], root).trim();
 const epoch = process.env.SOURCE_DATE_EPOCH || run('git', ['-C', root, 'log', '-1', '--format=%ct', 'HEAD'], root).trim();
 if (!/^[0-9]+$/.test(epoch)) die(`SOURCE_DATE_EPOCH is not a number: ${epoch}`);
-const v = json(join(root, 'ts/package.json')).version;
+const PACKAGES = ALL.filter((p) => existsSync(join(root, p, 'package.json')));
+const v = json(join(root, PACKAGES[0] ?? 'ts', 'package.json')).version;
 
 // RFC 4122 v5 (SHA-1, URL namespace) of the commit's URN: a stable serial number per commit.
 function uuid5(name) {
@@ -69,14 +74,14 @@ try {
   for (const p of PACKAGES) {
     const dir = join(root, p);
     const pkg = json(join(dir, 'package.json'));
-    if (pkg.version !== v) die(`${p}/package.json is ${pkg.version}, ts/package.json is ${v}`);
+    if (pkg.version !== v) die(`${p}/package.json is ${pkg.version}, ${PACKAGES[0]}/package.json is ${v}`);
     const siblings = [];
     for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
       for (const [n, spec] of Object.entries(pkg[field] ?? {})) {
-        if (typeof spec === 'string' && spec.startsWith('file:')) { siblings.push(n); delete pkg[field][n]; }
+        if (typeof spec === 'string' && (spec.startsWith('file:') || (LOCKSTEP.includes(n) && spec === `^${v}` && !existsSync(join(dir, 'package-lock.json'))))) { siblings.push(n); delete pkg[field][n]; }
       }
     }
-    for (const n of siblings) if (!Object.values(names).includes(n)) die(`${p}: file: dependency ${n} is not a released package`);
+    for (const n of siblings) if (!Object.values(names).includes(n) && !LOCKSTEP.includes(n)) die(`${p}: file: dependency ${n} is not a released package`);
     const lockPath = join(dir, 'package-lock.json');
     let lock;
     if (existsSync(lockPath)) {
@@ -110,14 +115,19 @@ try {
   rmSync(tmp, { recursive: true, force: true });
 }
 
+// Go: the build list of go/ (the main module and every module it requires) with go.sum's hashes,
+// where the tree holds go/ (the protocol's repository).
+const goDir = join(root, 'go'), hasGo = existsSync(join(goDir, 'go.mod'));
+let toolchain = 'none', main = null;
+const goRef = (m) => `pkg:golang/${m.Path}@${m.Main ? `v${v}` : m.Version}`;
+if (hasGo) {
 // Go: the build list of go/ (the main module and every module it requires) with go.sum's hashes.
-const goDir = join(root, 'go');
 const sums = new Map();
 for (const line of readFileSync(join(goDir, 'go.sum'), 'utf8').split('\n')) {
   const [m, ver, h] = line.trim().split(/\s+/);
   if (m && ver && h && !ver.endsWith('/go.mod')) sums.set(`${m}@${ver}`, h);
 }
-const toolchain = (readFileSync(join(goDir, 'go.mod'), 'utf8').match(/^toolchain\s+(\S+)\s*$/m) ?? [])[1] ?? die('go/go.mod: no toolchain line');
+toolchain = (readFileSync(join(goDir, 'go.mod'), 'utf8').match(/^toolchain\s+(\S+)\s*$/m) ?? [])[1] ?? die('go/go.mod: no toolchain line');
 const goEnv = { ...process.env, GOFLAGS: '-mod=readonly', GOTOOLCHAIN: process.env.GOTOOLCHAIN || toolchain, GOWORK: 'off' };
 let goList;
 try { goList = run('go', ['list', '-m', '-json', 'all'], goDir, goEnv); } catch (e) { die(`go list -m -json all: ${(e.stderr || e.message).trim()}`); }
@@ -128,8 +138,7 @@ const mods = [];
     if (str) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') str = false; continue; }
     if (ch === '"') str = true; else if (ch === '{') { if (depth++ === 0) start = i; } else if (ch === '}' && --depth === 0) mods.push(JSON.parse(goList.slice(start, i + 1)));
   } }
-const main = mods.find((m) => m.Main) ?? die('go list: no main module');
-const goRef = (m) => `pkg:golang/${m.Path}@${m.Main ? `v${v}` : m.Version}`;
+main = mods.find((m) => m.Main) ?? die('go list: no main module');
 add({ 'bom-ref': goRef(main), type: 'library', name: main.Path, version: `v${v}`, purl: goRef(main) });
 edge(goRef(main));
 for (const m of mods) {
@@ -139,6 +148,8 @@ for (const m of mods) {
   add({ 'bom-ref': goRef(m), type: 'library', name: m.Path, version: m.Version, purl: goRef(m),
     properties: [{ name: 'sigelo:go.sum', value: h }] });
   edge(goRef(main), goRef(m));
+}
+
 }
 
 for (const [from, to] of edges) {
@@ -159,13 +170,13 @@ const doc = {
     tools: { components: [{ type: 'application', name: 'release/sbom.mjs' }] },
     component: {
       'bom-ref': release, type: 'application', name: 'sigelo', version: v,
-      externalReferences: [{ type: 'vcs', url: `https://github.com/csigelo/sigelo/tree/${commit}` }],
+      externalReferences: [{ type: 'vcs', url: `https://github.com/${existsSync(join(root, 'ts', 'package.json')) ? 'csigelo/sigelo' : 'csigelo/sigelo-apps'}/tree/${commit}` }],
       properties: [{ name: 'sigelo:commit', value: commit }, { name: 'sigelo:go-toolchain', value: toolchain }],
     },
   },
   components: [...components.values()].sort(byRef),
   dependencies: [
-    { ref: release, dependsOn: [...PACKAGES.map((p) => `${names[p]}@${v}`), goRef(main)].sort() },
+    { ref: release, dependsOn: [...PACKAGES.map((p) => `${names[p]}@${v}`), ...(main ? [goRef(main)] : [])].sort() },
     ...[...edges].map(([ref, to]) => ({ ref, dependsOn: [...to].sort() })).sort((a, b) => (a.ref < b.ref ? -1 : 1)),
   ],
 };

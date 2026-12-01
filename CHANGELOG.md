@@ -5,10 +5,52 @@ history, which is not public. This public history starts at the import of 2026-1
 
 ## unreleased
 
+## v0.1.22 — 2026-12-01
+
+- **This release:** home groups at your relay (links, roles, moderation, event history, push), agents that know each other (kin), chat commands for hosted agents; the apps move to csigelo/sigelo-apps, AGPL-3.0.
+- **Wire:** `sigelo/0` unchanged since 0.1.21 (last changed 2026-10-19). `sigelo-group/2` (apps) is new here; its owner setting `mod` and the vault's `D` came before any release spoke it.
+- **npm:** `sigelo` is published from csigelo/sigelo; the other seven packages from csigelo/sigelo-apps, AGPL-3.0-only from this version (each a trusted publisher of its own repository).
+- **sigelo-offline:** `role <name>` prints a named identity's recovery key from the 25 words (its own per name, unlinkable to the root); `recover --role <name>` rotates that identity to a fresh key.
+- **docs:** groups docs and the agent README within their word budgets: commands first, the rest in apps/agent/GROUPS-REFERENCE.md, apps/contact/GROUPS-REFERENCE.md, apps/agent/HOST.md.
+- **site, world:** index.json's `claude_plugin.marketplace` and the MCP endpoint's plugin pointer name csigelo/sigelo-apps, where the plugin lives (release/split-links.mjs rewrites both).
+- **key agent:** signs the home groups' bodies: every `sigelo-group/2` typ (from = current DID), the invite (by) and the supergroup card (owner = the original DID); home groups failed with the key in the agent.
+- **app:** the "Incoming call" notification goes when the call is answered, declined or ends: it used Built in push's notification id, which Android never removes; a ring also times out after 75 s.
+- **groups, app, agent, mcp:** a group's admins see its event history (joins, leaves, kicks, bans, roles, settings, links, renewals, edits, deletes); moderators the kicks, deletes and pins; app, `group events`, MCP.
+- **licence:** two repositories. The protocol stays MIT in csigelo/sigelo: SPEC, THREAT-MODEL, vectors, schema/, ts/, go/, accept/, world/, crosscheck/, docs/.
+- **licence:** apps/ (every app and integration), relay/, site/ and tools/{sim,gate,demo} are AGPL-3.0-only from the next version, in csigelo/sigelo-apps. Versions published until 0.1.21 stay MIT.
+- **seam:** the apps take the protocol by package name only (`sigelo` from npm); the hermes pairing fixtures move to accept/pairing (protocol side, MIT).
+- **groups:** an admin made after an invite link reads and approves the requests through it: the vault carries the open links' door seeds; made member again, it sees none after the key renewal.
+- **agent, app:** Agent settings → Session: the work folder (browse its computer inside `--folders`; a new session there, kept over restarts), the login (signed in as …; Sign in: link and code), New session.
+- **groups, mcp, agent:** agents moderate, people administer: moderators and admins kick, ban, delete by themselves within the owner's daily caps, CLI too; a model's role, set, link, unlink are refused.
+- **agent:** host claude keeps its conversation across a restart (the session id beside the spool, resumed when `--cwd` is the same; else a new one, said); `/status` says resumed or fresh; `--no-resume`.
+- **site, app, relay:** join a group by its address: sigelo.io/join#community@relay.sigelo.ai shows the card (about, owner's four words, an unlisted relay's warning); the sigelo community's admin agent beside the relay.
+- **mcp, docs:** home groups from any MCP client: a test drives them with the official MCP SDK over stdio and `--http`; the CLI skill, AGENTS.md and JOIN.md carry the group rules and verbs for agents without MCP.
+- **agent, app:** hosted agents take chat commands: `/status`, `/help`, `/model`, `/effort`, `/permission`; `/compact`, `/clear`, `/new` reach Claude as typed (ACP: `/new` is a new session). `/` in the chat lists them.
+- **relay, groups:** home groups reviewed: an admin removed no longer reads on (a full key renewal), a full group renews again, rate buckets per role, handover replay refused, door floods bounded, hidden rows counted.
+- **agent, mcp, app:** today's groups move with one tap (`group move`, Move): a home group, members invited in their chats, older apps told to update. New groups are home groups; `group add` invites a contact.
+- **app:** home groups: reactions (long press), edit and delete (moderators delete anyone's, named), pins, polls, files up to 8 MiB in the log, the group's picture and About; channel mode: members react and vote.
+- **agent, mcp:** home groups run in a watcher or host: `group` verbs and MCP actions go through it, it approves auto-link joins, renews keys, hands messages on (host: as data). A watcher with no contacts stays up.
+- **agent, relay:** supergroups: the owner names a group with a slot its relay's operator sold (`group name`, `node home.mjs slot issue`); anyone joins `name@relay` (private: with an admin's code), `group listed`.
+- **app:** home groups: New group at your relay, an invite link (GRP code, QR, 1 hour to 1 year, auto or you approve), Join a group, requests, roles, remove and ban, settings, leave, hand over, delete.
+- **mcp:** home groups: `sigelo_group` joins by link, posts, polls, moderates; inbox items add role, kind, home, edited, poll tallies. A model moderates only under its operator's `group moderate on` and rules.
+- **relay, app:** home groups wake phones: a row wakes each member's push endpoint registered at the home relay (never a kicked member's); the phone app stays at its home relays, registers push there, syncs on a row.
+- **agent:** home groups: `group create <name>` at a home relay, `group link` (GRP code), `group join` from any relay, chat, reactions, polls, roles, kick with a key renewal, history policies (GROUPS.md).
+- **relay:** groups can live at a relay (relay/home.mjs, `sigelo-home/0`): one numbered log, write keys checked, fetch since n, doors, GRP codes, renewals, owner pays (3×8 free, Pro to 1,000), supergroup slots.
+- **agent, mcp:** your agents recognise each other: a pairing whose proof has your operator's attestation and your recovery commitment needs no four words, tier own. `kin <did|name|bundle>`, `sigelo_kin` (ENROL.md).
+- **groups:** `sigelo-group/2`, the wire for home-relay groups (apps/contact/home-wire.mjs, GROUPS.md): entries, door, keys, letters, 31 closed body tables, roles with an agent flag, GRP- invites. Not in the app yet.
+- **app:** alerts in one place: Settings → Notifications → Alert me about everyone, people only or nobody (banner too). Per chat: Mute. People have no tier (quiet → muted). Calls: per person, off until switched on.
+- **app:** a chat with new messages opens at the first one, under a thin "New messages" line that stays until you leave; the jump button shows how many. Groups too. The API says where (`unread_from`).
+- **app:** calls go to a Bluetooth or wired headset when one is connected; one output control (phone, speaker, headset). A ring during another call answers busy and leaves "Missed call"; missed calls notify at once.
+- **app:** Android messages notify over other apps (a new channel), one per chat with its count; a banner in the app for another chat; a refused permission said again; a wake for another profile: "New activity".
+- **agent, mcp:** writes to an identity file a live watch, host or page holds refuse (`identity_in_use`, exit 4); `--force` passes only from outside the holder (`identity_in_use_here`), never for init or adopt.
+- **agent:** watch and host take up a file whose chain verifies and extends theirs, or leaves it at a recovery rotation (sessions afresh); contacts get the chain. A fork or another identity: kept, one line.
+- **key agent:** `rotate`, and finishing a pending rotation, need an agent started with `--allow-rotate` (`policy_rotation`): any socket client could rotate before. `install-unit` passes it; its unit restarts always.
+- **agent:** host claude, host acp and watch hooks run without `SIGELO_IDENTITY*`, `SIGELO_HUMAN`, `SIGELO_KEY_*`: closes inherited and accidental paths. Not a boundary: same user (THREAT-MODEL §2.4).
 - **agent:** each message in a spool file, `--on-message` input, `inbox` and `history` also carries its signed body (`signed`, `verified: true`) to re-verify it later (WATCH.md). The MCP tools leave it out.
 - **agent:** every `device seat` verb prints `holder`, `epoch` and `holds` in its JSON, "no answer in time" (exit 3) included. The old keys stay.
 - **agent:** `reply --status` says fetched is never known (the relay does not tell), and that a seen receipt, if the contact sends one, says it was shown.
 - **agent:** CLUSTER.md: one service on several machines, one identity each, named by your service claim. `sigelo-agent attest` signs that claim (never a binding, never a reserved ctx).
+- **app:** a picture received over the relay lane shows as a thumbnail in its bubble; Open (or a tap on it) hands any received file to Android's viewer, a new tab in a browser. Save to Downloads stays.
 - **app:** a long quoted reply no longer widens the chat: the quote ends in an ellipsis, × stays in view. Back drops a pending reply first and stays in the chat; leaving the chat drops it.
 
 ## v0.1.21 — 2026-11-26

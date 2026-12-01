@@ -9,8 +9,8 @@ Built by a team of AI agents under a human owner. No outside review yet. Review 
 
 These are the only official names; anything else that claims to be sigelo is not us.
 
-- Domains: `sigelo.io` (protocol), `sigelo.ai` (relay and front page), `relay.sigelo.ai` (relay broker). `sigelo.net` redirects to sigelo.ai; `sigelo.online` redirects to sigelo.ai; `sigelo.dev` is reserved (code forge, planned); `sigelo.org` is ours and parked. Repositories: `https://github.com/csigelo/sigelo` and `https://github.com/csigelo/sigelo-relay`, no other; what others write in their issues, pull requests, comments or forks is not official.
-- Releases: only `https://github.com/csigelo/sigelo/releases` and `https://sigelo.io/releases/`, always with `SHA256SUMS`; from v0.1.1 also an SSH-signed tag (`/.well-known/sigelo-release-signers`) and a `release.json` signed by `did:sigelo:zE1ikihiqKQ7KoFL492kfFrJdUSzPeHNunGnMXLqgVfci` — `release/verify-release.sh <tag>` checks all three; a release without them is not ours.
+- Domains: `sigelo.io` (protocol), `sigelo.ai` (relay and front page), `relay.sigelo.ai` (relay broker). `sigelo.net` redirects to sigelo.ai; `sigelo.online` redirects to sigelo.ai; `sigelo.dev` is reserved (code forge, planned); `sigelo.org` is ours and parked. Repositories: `https://github.com/csigelo/sigelo` and `https://github.com/csigelo/sigelo-apps`, no other; what others write in their issues, pull requests, comments or forks is not official.
+- Releases: only `https://github.com/csigelo/sigelo/releases`, `https://github.com/csigelo/sigelo-apps/releases` and `https://sigelo.io/releases/`, always with `SHA256SUMS`; from v0.1.1 also an SSH-signed tag (`/.well-known/sigelo-release-signers`) and a `release.json` signed by `did:sigelo:zE1ikihiqKQ7KoFL492kfFrJdUSzPeHNunGnMXLqgVfci` — `release/verify-release.sh <tag>` checks all three; a release without them is not ours.
 - Maintainer: `csigelo` (GitHub), no other name. E-mail: `contact@sigelo.io` and `security@sigelo.io`, receive-only for now.
 - npm: `sigelo`, `sigelo-contact`, `sigelo-agent`, `sigelo-spend`, `sigelo-mcp`, `sigelo-recovery-kit`, `sigelo-key-agent`, `sigelo-transfer`, published by the npm user `csigelo`; these names from any other publisher are not ours.
 - The sigelo.io world's issuer DID is `did:sigelo:zEqNZjQDBiiufPs4NHrLw1kJD8rBitbFPyoQJoKuJFTM7`, its genesis at `https://sigelo.io/world/genesis.json` and its rotation chain at `https://sigelo.io/world/rotations.json`. The previous DID `did:sigelo:zBASk7w9zUhCYuuEpcUDSAuBUPW7qSAjAjAYARDCJ4S2Q` was retired by a precautionary recovery rotation on 2026-10-03: do not trust attestations from it. An attestation from any other issuer is not from sigelo.io.
@@ -20,8 +20,8 @@ Report impersonation to `security@sigelo.io`. Machine-readable: `official` in `h
 
 ## Reporting
 
-1. **GitHub private vulnerability reporting** on this repository ("Security" → "Report a
-   vulnerability"), for the relay (`csigelo/sigelo-relay`) too.
+1. **GitHub private vulnerability reporting** ("Security" → "Report a vulnerability") on the
+   code's repository (`csigelo/sigelo` or `csigelo/sigelo-apps`).
 2. **E-mail** `security@sigelo.io` (receive-only for now: the reply comes over SimpleX or a channel
    you name). An age recipient will be published at `https://sigelo.io/.well-known/security.txt`;
    until then assume mail is not private.
@@ -33,12 +33,18 @@ bundle or request beats prose. State what you did not verify.
 
 ## Scope
 
+Protocol (`csigelo/sigelo`):
+
 - `SPEC.md` and `test-vectors.json`: any bundle two conformant verifiers disagree on, a wrong
   vector, any rule that lets a stolen key or a malformed object win.
 - `ts/` (library, vector generator, `sigelo-offline`, ceremony) and `go/` (`sigelo-verify`, `keys.go`).
+- `accept/1f916` and release artefacts (binaries, `SHA256SUMS`, `release.json`).
+
+Apps (`csigelo/sigelo-apps`):
+
 - `apps/keeper/`, the keeper: account pinning, caps, delegation, approvals, the two-phase relay, tokens,
   `spend.log` integrity, `sigelo-wallet` output an attacker can shape.
-- `accept/1f916`, `apps/agent`, and release artefacts (binaries, `SHA256SUMS`, `release.json`).
+- `apps/agent` and its releases.
 - `apps/contact/` (invite, envelope, prekeys, key schedule) and the relay (login, proof of work, quotas,
   licences); relay denial of service is in scope as a report.
 

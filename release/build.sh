@@ -14,6 +14,8 @@
 #   test-vectors.json                  the conformance target (`sigelo-verify --conformance`)
 #   sigelo-<v>.cdx.json                the CycloneDX SBOM of all of it (release/sbom.mjs; same commit, same bytes)
 #
+# One script in both repositories: it builds what the tree holds (csigelo/sigelo: sigelo-verify, the
+# vectors, sigelo-<v>.tgz; the apps repository: the other seven tarballs), and the SBOM of that.
 # release/pack-test.sh installs all of it in an empty directory and runs it. At D1,
 # once the npm account and the repository exist, the maintainer publishes exactly these files:
 #
@@ -75,18 +77,28 @@ src=$stage/src
 git clone -q --shared --no-checkout "$root" "$src"
 git -C "$src" -c advice.detachedHead=false checkout -q --detach "$commit"
 
-# The eight packages share one version (VERSIONING.md: packages use semver, in lockstep in 0.x).
-v=$(node -p 'require(process.argv[1]).version' "$src/ts/package.json")
-for p in apps/contact apps/keeper apps/agent apps/integrations/mcp apps/kit apps/keyagent apps/transfer; do
-	pv=$(node -p 'require(process.argv[1]).version' "$src/$p/package.json")
-	[ "$pv" = "$v" ] || { echo "build.sh: $p/package.json is $pv, ts/package.json is $v; the packages move together" >&2; exit 1; }
+# The eight packages share one version (VERSIONING.md: packages use semver, in lockstep in 0.x); this
+# tree's are those of the eight it holds.
+pkgs=
+for p in ts apps/contact apps/keeper apps/agent apps/integrations/mcp apps/kit apps/keyagent apps/transfer; do
+	[ -f "$src/$p/package.json" ] && pkgs="$pkgs $p"
 done
+[ -n "$pkgs" ] || { echo "build.sh: no package to build" >&2; exit 1; }
+lead=${pkgs# }; lead=${lead%% *}
+v=$(node -p 'require(process.argv[1]).version' "$src/$lead/package.json")
+for p in $pkgs; do
+	pv=$(node -p 'require(process.argv[1]).version' "$src/$p/package.json")
+	[ "$pv" = "$v" ] || { echo "build.sh: $p/package.json is $pv, $lead/package.json is $v; the packages move together" >&2; exit 1; }
+done
+name_of() { case $1 in ts) echo sigelo ;; apps/contact) echo sigelo-contact ;; apps/keeper) echo sigelo-spend ;; apps/agent) echo sigelo-agent ;; apps/integrations/mcp) echo sigelo-mcp ;; apps/kit) echo sigelo-recovery-kit ;; apps/keyagent) echo sigelo-key-agent ;; apps/transfer) echo sigelo-transfer ;; esac; }
+has() { [ -f "$out/$1-$v.tgz" ]; }
 
 rm -rf "$out"
 mkdir -p "$out"
 
 # Go first, while the clone is exactly the commit (the VCS stamp records "modified" otherwise;
 # node_modules/ and dist/ are gitignored, but nothing is left to chance).
+if [ -d "$src/go" ]; then
 cd "$src/go"
 GOTOOLCHAIN=$(awk '$1 == "toolchain" { print $2 }' go.mod); [ -n "$GOTOOLCHAIN" ] || { echo "go/go.mod: no toolchain line" >&2; exit 1; }
 export GOTOOLCHAIN
@@ -98,17 +110,19 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; d
 done
 git -C "$src" archive --format=tar.gz --prefix="sigelo-verify-src-$v/" -o "$out/sigelo-verify-src-$v.tar.gz" HEAD go test-vectors.json LICENSE
 cp "$src/test-vectors.json" "$out/test-vectors.json"
+fi
 
 # npm: flaky networks are the norm on some builders; npm ci is retried, never skipped.
 retry() { n=1; until "$@"; do [ $n -ge 3 ] && return 1; n=$((n + 1)); echo "build.sh: retry $n: $*" >&2; sleep 5; done; }
-for p in ts apps/contact apps/keeper apps/agent apps/integrations/mcp apps/kit apps/keyagent apps/transfer; do
+for p in $pkgs; do
 	# mcp, kit, keyagent and transfer have no build step: their pack only reads their siblings' package.json, so no install.
 	# contact has none either, but runtime dependencies: npm ci checks its lockfile against them.
 	case $p in apps/integrations/mcp|apps/kit|apps/keyagent|apps/transfer) ;; *) (cd "$src/$p" && retry npm ci --ignore-scripts --no-audit --no-fund --silent) ;; esac
 	(cd "$src/$p" && npm pack --silent --pack-destination "$out" >/dev/null)
 done
 node "$src/release/normalize-tgz.mjs" "$out"/*.tgz
-for t in sigelo sigelo-contact sigelo-spend sigelo-agent sigelo-mcp sigelo-recovery-kit sigelo-key-agent sigelo-transfer; do
+for p in $pkgs; do
+	t=$(name_of "$p")
 	[ -f "$out/$t-$v.tgz" ] || { echo "build.sh: npm pack made no $t-$v.tgz" >&2; exit 1; }
 	# the published manifest must name no sibling directory
 	if tar -xzOf "$out/$t-$v.tgz" package/package.json | grep -q '"file:'; then
@@ -116,35 +130,42 @@ for t in sigelo sigelo-contact sigelo-spend sigelo-agent sigelo-mcp sigelo-recov
 	fi
 done
 # The bare package answers `sigelo` with where the CLI is (ts/src/nocli.ts): agents took sigelo-offline for it.
-tar -tzf "$out/sigelo-$v.tgz" | grep -qx package/dist/nocli.js || { echo "build.sh: sigelo-$v.tgz has no dist/nocli.js" >&2; exit 1; }
+! has sigelo || tar -tzf "$out/sigelo-$v.tgz" | grep -qx package/dist/nocli.js || { echo "build.sh: sigelo-$v.tgz has no dist/nocli.js" >&2; exit 1; }
 # The installer ships inside sigelo-spend (it is the same package: `sigelo-spend init`), the tests do not.
+if has sigelo-spend; then
 listing=$(tar -tzf "$out/sigelo-spend-$v.tgz")
 for f in cli daemontls init licence rpcrange service; do
 	printf '%s\n' "$listing" | grep -qx "package/dist/$f.js" || { echo "build.sh: sigelo-spend-$v.tgz has no dist/$f.js" >&2; exit 1; }
 done
 if printf '%s\n' "$listing" | grep -q 'package/dist/test\.'; then echo "build.sh: sigelo-spend-$v.tgz carries the tests (and the test vendor key)" >&2; exit 1; fi
+fi
 # The key agent: its modules, units and protocol fixture, never its tests.
+if has sigelo-key-agent; then
 listing=$(tar -tzf "$out/sigelo-key-agent-$v.tgz")
 for f in agent.mjs protocol.mjs policy.mjs store.mjs units/sigelo-key-agent.service fixtures/protocol-v0.json LICENSE; do
 	printf '%s\n' "$listing" | grep -qx "package/$f" || { echo "build.sh: sigelo-key-agent-$v.tgz has no $f" >&2; exit 1; }
 done
 if printf '%s\n' "$listing" | grep -q 'package/test\.mjs'; then echo "build.sh: sigelo-key-agent-$v.tgz carries the tests" >&2; exit 1; fi
+fi
 # sigelo-transfer: rtc.mjs refuses to load without dtls-verify.mjs's checks, so both ship; its tests do not; werift exact.
+if has sigelo-transfer; then
 listing=$(tar -tzf "$out/sigelo-transfer-$v.tgz")
 for f in rtc.mjs dtls-verify.mjs README.md LICENSE; do
 	printf '%s\n' "$listing" | grep -qx "package/$f" || { echo "build.sh: sigelo-transfer-$v.tgz has no $f" >&2; exit 1; }
 done
 if printf '%s\n' "$listing" | grep -q 'package/test-'; then echo "build.sh: sigelo-transfer-$v.tgz carries the tests" >&2; exit 1; fi
 tar -xzOf "$out/sigelo-transfer-$v.tgz" package/package.json | grep -q '"werift": "[0-9][0-9.]*"' || { echo "build.sh: sigelo-transfer-$v.tgz: werift not pinned to one version" >&2; exit 1; }
+fi
 # The SBOM: the npm lockfiles and the Go build list of this commit, nothing of this host (release/sbom.mjs).
 node "$src/release/sbom.mjs" "$src" > "$out/sigelo-$v.cdx.json"
 cd "$out"
-TZ=UTC0 touch -t "$stamp" sigelo-* test-vectors.json
+vec=; [ -f test-vectors.json ] && vec=test-vectors.json
+TZ=UTC0 touch -t "$stamp" sigelo-* $vec
 # sha256sum's own format, sorted by name: `sha256sum -c SHA256SUMS` checks it.
 if command -v sha256sum >/dev/null 2>&1; then sum='sha256sum'; else sum='shasum -a 256'; fi
-$sum sigelo-* test-vectors.json | LC_ALL=C sort -k2 > SHA256SUMS
+$sum sigelo-* $vec | LC_ALL=C sort -k2 > SHA256SUMS
 TZ=UTC0 touch -t "$stamp" SHA256SUMS
 
 echo "commit $commit (SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH)"
-echo "$(go version); node $(node --version); npm $(npm --version)"
+echo "$(go version 2>/dev/null || echo 'no go'); node $(node --version); npm $(npm --version)"
 cat SHA256SUMS

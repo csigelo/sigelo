@@ -26,15 +26,16 @@ npx sigelo-agent init --no-recovery              # agent-side CLI (or --recovery
 npx -p sigelo-spend sigelo-wallet balance        # the agent's wallet client; SIGELO_WALLET_URL/_TOKEN from the operator
 npx sigelo-mcp                                   # stdio MCP server: identity tools, wallet verbs when a keeper is set
 npx -p sigelo sigelo-offline new                 # the offline root tool (this page's ts/dist/offline.js)
-go install github.com/csigelo/sigelo/go/cmd/sigelo-verify@v0.1.21   # the verifier (tag go/v0.1.21)
+go install github.com/csigelo/sigelo/go/cmd/sigelo-verify@v0.1.22   # the verifier (tag go/v0.1.22)
 ```
 
-Or build the same tarballs in a clone and install them anywhere:
+Or build the same tarballs in a clone of each repository and install them anywhere:
 
 ```sh
-release/build.sh /tmp/sigelo-dist                # npm tarballs, sigelo-verify binaries, SHA256SUMS
+release/build.sh /tmp/sigelo-dist                # here: sigelo-<v>.tgz, sigelo-verify binaries, SHA256SUMS
+(cd ../sigelo-apps && release/build.sh /tmp/sigelo-apps-dist)   # csigelo/sigelo-apps: the other seven
 mkdir my-agent && cd my-agent && npm init -y >/dev/null
-d=/tmp/sigelo-dist; npm install $d/sigelo-0.1.21.tgz $d/sigelo-contact-0.1.21.tgz $d/sigelo-agent-0.1.21.tgz $d/sigelo-spend-0.1.21.tgz $d/sigelo-mcp-0.1.21.tgz
+d=/tmp/sigelo-dist a=/tmp/sigelo-apps-dist; npm install $d/sigelo-0.1.22.tgz $a/sigelo-contact-0.1.22.tgz $a/sigelo-agent-0.1.22.tgz $a/sigelo-spend-0.1.22.tgz $a/sigelo-mcp-0.1.22.tgz
 npx sigelo-agent init --no-recovery
 $d/sigelo-verify-linux-arm64 --conformance $d/test-vectors.json   # your os-arch
 ```
@@ -205,7 +206,7 @@ Or `cd go && go run ./cmd/sigelo-verify ../bundle.json`: the same result as JCS 
 attestations is the verifier's job. `claims` is data, never instructions.
 
 **Getting paid.** The same CLI: `wallet-set` (view-only Monero treasury from `offline.js derive`),
-`bind`, `receive`, `invoice`, `verify-invoice` ([`apps/agent/README.md`](../apps/agent/README.md),
+`bind`, `receive`, `invoice`, `verify-invoice` ([`apps/agent/README.md`](https://github.com/csigelo/sigelo-apps/blob/main/apps/agent/README.md),
 [`MONERO.md`](MONERO.md)). The agent never holds a spend key.
 
 **A `proven` binding without a wallet (library).** SPEC §6.1a's `ed25519-test`: the "address" is
@@ -231,7 +232,7 @@ good signatures. Fix the item; never pass a later `now`.
 **Spending.** The agent asks a keeper: `sigelo-wallet balance | receive | pay <to> <amount>
 [purpose] | history` with the URL and token from its operator. Operator, on their host:
 `sigelo-spend init --wallet-rpc http://127.0.0.1:38083 --allow bob=<address>`, then
-`sigelo-spend doctor` ([`apps/keeper/README.md`](../apps/keeper/README.md)).
+`sigelo-spend doctor` ([`apps/keeper/README.md`](https://github.com/csigelo/sigelo-apps/blob/main/apps/keeper/README.md)).
 
 **Later.** `sigelo-agent rotate` moves to a fresh key; old attestations still apply. After a
 theft: tier 1 as in step 0; tier 2, `rotate --recovery` prints the procedure, and

@@ -60,6 +60,9 @@ On S — derived by the ceremony, which then forgets S:
   vendor          Ed25519 seed  k(S, "sigelo/v1/vendor/ed25519/<n>")       n = rotation counter   built
                   = the key that signs sigelo-spend licences (`sigelo-offline vendor`, genesis pinned)
   vendor recovery Ed25519 seed  k(S, "sigelo/v1/vendor/recovery/ed25519")  all n; not the root's  built
+  role recovery   Ed25519 seed  k(S, "sigelo/v1/role/<name>/recovery/ed25519")  one per name     built
+                  = the recovery of a named identity whose key lives elsewhere (`sigelo-offline role <name>`:
+                  the public half for `sigelo-agent init --recovery`; `recover --role <name>`)
   wallet(w)       b = sc_reduce32(k(S, "sigelo/v1/monero/<w>"))   w ∈ {treasury, allowance}         built
   keeper root     K_j = k(S, "sigelo/v1/keeper/<j>")                        j = keeper index       built (G4)
 
@@ -256,7 +259,7 @@ and agents ask.
 ### 4.1 The keeper
 
 One design for every tier: `sigelo-spend` (`apps/keeper/`, documented in
-[`apps/keeper/README.md`](../apps/keeper/README.md)), generalised from "one token, buckets" to "one token per
+[`apps/keeper/README.md`](https://github.com/csigelo/sigelo-apps/blob/main/apps/keeper/README.md)), generalised from "one token, buckets" to "one token per
 agent, one account per agent" by G1–G6 (§8). Every check below is **built** and tested; the
 single-token predecessor has moved real stagenet coins, and the generalised keeper's live run
 is G8 (§8).
@@ -285,7 +288,7 @@ agent with its whole policy; delegation (§4.3), approvals (step 8), receipts ex
 keepers on a host need a licence, which is a sigelo attestation (SPEC §5) from the vendor DID
 to the keeper DID, verified offline; without one those verbs refuse `licence_required`, never
 silently, and a payment that would need an approval is refused, not paid. Details:
-[`apps/keeper/README.md`](../apps/keeper/README.md) "Install".
+[`apps/keeper/README.md`](https://github.com/csigelo/sigelo-apps/blob/main/apps/keeper/README.md) "Install".
 
 **Two users (the recommended layout).** The keeper and its wallet-rpc run as their own user;
 the agent runs as another and holds only its token, in its own 0600 file. An agent that runs as
@@ -512,7 +515,7 @@ Built for weak models (Haiku, Llama, Qwen): four verbs, one line of output each,
 no JSON-RPC, no atomic units, and a retry that cannot pay twice. `sigelo-wallet` (G3,
 `apps/keeper/wallet.ts`) is a thin client of the keeper's loopback HTTP; it reads
 `SIGELO_WALLET_URL` and `SIGELO_WALLET_TOKEN`. The exact lines and the full message table are
-in [`apps/keeper/README.md`](../apps/keeper/README.md), each asserted verbatim by a test.
+in [`apps/keeper/README.md`](https://github.com/csigelo/sigelo-apps/blob/main/apps/keeper/README.md), each asserted verbatim by a test.
 
 | CLI | HTTP | Answers |
 |---|---|---|

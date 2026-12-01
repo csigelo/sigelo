@@ -3,9 +3,9 @@
 Two things carry versions and move independently: the **wire** (`v` in every signed object,
 SPEC §3.1) and the **packages** (npm, the Go module). The wire moves rarely and loudly.
 
-**Status:** v0.1.21 (tags `v0.1.21`, `go/v0.1.21`, SSH-signed) is a draft pre-release: wire `sigelo/0`
+**Status:** v0.1.22 (tags `v0.1.22`, `go/v0.1.22`, SSH-signed) is a draft pre-release: wire `sigelo/0`
 is not frozen (§1): last changed 2026-10-19, earliest freeze 2026-11-19; the page, `watch`, tiers, files and enrolment are experimental; the keeper runs
-mainnet with small amounts; no outside review yet. The eight packages are on npm at 0.1.21; v0.1.0 was unsigned and never on npm.
+mainnet with small amounts; no outside review yet. The eight packages are on npm at 0.1.22; v0.1.0 was unsigned and never on npm.
 
 | Layer | Version |
 |---|---|
@@ -13,7 +13,7 @@ mainnet with small amounts; no outside review yet. The eight packages are on npm
 | Libraries: `ts/`, `go/`, `accept/` | semver |
 | Apps: `apps/` | semver |
 
-One version and tag for both until the app moves out.
+One version for both; the apps release from csigelo/sigelo-apps.
 
 ## 1. The wire: `sigelo/0`
 

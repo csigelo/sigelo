@@ -30,10 +30,10 @@ fail `apk-check.sh` (no `release.json` names them); announce it (SECURITY.md) an
 CI builds the APK unsigned (`.github/workflows/android.yml`), from the tag:
 
 ```sh
-gh workflow run android.yml -R csigelo/sigelo --ref v<v>
-gh run list -R csigelo/sigelo -w android -b v<v> -L 1          # the run id
-gh run view <id> -R csigelo/sigelo --log | grep -A3 'SHA256SUMS'
-gh run download <id> -R csigelo/sigelo -n sigelo-android -D $S/apk
+gh workflow run android.yml -R csigelo/sigelo-apps --ref v<v>
+gh run list -R csigelo/sigelo-apps -w android -b v<v> -L 1          # the run id
+gh run view <id> -R csigelo/sigelo-apps --log | grep -A3 'SHA256SUMS'
+gh run download <id> -R csigelo/sigelo-apps -n sigelo-android -D $S/apk
 (cd $S/apk && sha256sum -c SHA256SUMS)                          # and equal to the log's lines
 ```
 

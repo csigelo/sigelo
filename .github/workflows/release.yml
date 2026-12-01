@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
-# One signed tag starts a release (release/RELEASE-v2.md §2, steps 2-7). Two runners build it, their
-# SHA256SUMS must be byte-identical and equal the signed tag's `sha256sums:` line; the APK is built
-# twice by android.yml; then provenance and a Sigstore signature over SHA256SUMS, and a pre-release
-# with everything but the APK and release.json, which come after the offline signing.
+# One signed tag starts a release of the protocol (release/RELEASE-v2.md §2, steps 2-7). Two runners
+# build it, their SHA256SUMS must be byte-identical and equal the signed tag's `sha256sums:` line;
+# then provenance and a Sigstore signature over SHA256SUMS, and a pre-release with everything but
+# release.json, which comes after the offline signing. The apps (the APK among them) are released
+# from the apps repository (its release-apps.yml).
 #
 # A real run is the tag push, or a re-run: `gh workflow run release.yml --ref v<v> -f tag=v<v>`
 # (the workflow must run AT the tag: provenance and cosign name refs/tags/v<v>).
-# dry_run=true on any branch: build, compare and apk only; no tag check, attestation or release.
+# dry_run=true on any branch: build and compare only; no tag check, attestation or release.
 name: release
 on:
   push:
@@ -18,7 +19,7 @@ on:
         required: false
         type: string
       dry_run:
-        description: 'build, compare and apk only'
+        description: 'build and compare only'
         required: false
         type: boolean
         default: false
@@ -124,15 +125,9 @@ jobs:
           [ "$line" = "sha256sums: $SUMS" ] || { echo "::error title=tag digest::the tag's last line is '$line', the builds give 'sha256sums: $SUMS'"; exit 1; }
           echo "tag $TAG: signed, and names this SHA256SUMS"
 
-  # The unsigned APK, built twice and compared (android.yml's apk job); a workflow artefact only.
-  apk:
-    needs: check
-    permissions: { contents: read }
-    uses: ./.github/workflows/android.yml
-
-  # Provenance for every file and the APK, and a Sigstore signature over SHA256SUMS (§5).
+  # Provenance for every file, and a Sigstore signature over SHA256SUMS (§5).
   attest-sign:
-    needs: [check, compare, apk]
+    needs: [check, compare]
     if: ${{ !inputs.dry_run }}
     permissions: { id-token: write, attestations: write, contents: read }
     runs-on: ubuntu-24.04
@@ -141,20 +136,15 @@ jobs:
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0 (tag v7)
         with: { name: dist-ubuntu-24.04, path: '${{ runner.temp }}/dist' }
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0 (tag v7)
-        with: { name: sigelo-android, path: '${{ runner.temp }}/apk' }
-      - name: the subjects (SHA256SUMS, its files, the unsigned APK)
+      - name: the subjects (SHA256SUMS and its files)
         shell: bash
         env:
           SUMS: ${{ needs.compare.outputs.sums_sha256 }}
-          APK: ${{ needs.apk.outputs.unsigned_sha256 }}
         run: |
           cd "$RUNNER_TEMP/dist"
           [ "$(sha256sum SHA256SUMS | cut -d' ' -f1)" = "$SUMS" ] || { echo '::error::SHA256SUMS is not the compared one'; exit 1; }
           sha256sum -c --quiet SHA256SUMS
-          apk=$(ls "$RUNNER_TEMP"/apk/sigelo-*-release-unsigned.apk)
-          [ "$(sha256sum "$apk" | cut -d' ' -f1)" = "$APK" ] || { echo '::error::the unsigned APK is not the compared one'; exit 1; }
-          { cat SHA256SUMS; sha256sum SHA256SUMS; (cd "$RUNNER_TEMP/apk" && sha256sum "$(basename "$apk")"); } > "$RUNNER_TEMP/subjects"
+          { cat SHA256SUMS; sha256sum SHA256SUMS; } > "$RUNNER_TEMP/subjects"
           cat "$RUNNER_TEMP/subjects"
       - id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -179,7 +169,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The pre-release: built files, SBOM and both proofs. No APK, no release.json (§2 step 6).
+  # The pre-release: built files, SBOM and both proofs. No release.json (§2 step 6).
   draft:
     needs: [check, compare, attest-sign]
     if: ${{ !inputs.dry_run }}
@@ -222,7 +212,7 @@ jobs:
     uses: ./.github/workflows/macos.yml
 
   dry-run:
-    needs: [check, build, compare, apk]
+    needs: [check, build, compare]
     if: ${{ inputs.dry_run }}
     permissions: {}
     runs-on: ubuntu-24.04
@@ -232,7 +222,6 @@ jobs:
           V: ${{ needs.check.outputs.version }}
           SUMS: ${{ needs.compare.outputs.sums_sha256 }}
           SBOM: ${{ needs.compare.outputs.sbom_sha256 }}
-          APK: ${{ needs.apk.outputs.unsigned_sha256 }}
         run: |
           {
             echo "### release dry run, $V at ${GITHUB_SHA::12}"
@@ -241,7 +230,6 @@ jobs:
             echo "|---|---|"
             echo "| SHA256SUMS (both runners) | \`$SUMS\` |"
             echo "| sigelo-$V.cdx.json | \`$SBOM\` |"
-            echo "| unsigned APK (both builds) | \`$APK\` |"
             echo
             echo "A tag for this commit ends with: \`sha256sums: $SUMS\`"
           } | tee -a "$GITHUB_STEP_SUMMARY"

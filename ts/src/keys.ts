@@ -10,6 +10,7 @@
  * recovery = Ed25519 seed  k("sigelo/v1/recovery/ed25519")
  * vendor   = Ed25519 seed  k("sigelo/v1/vendor/ed25519/<n>")       n = rotation counter; signs licences only
  * vendor recovery = Ed25519 seed  k("sigelo/v1/vendor/recovery/ed25519")   the vendor's own; never the root's
+ * role recovery = Ed25519 seed  k("sigelo/v1/role/<name>/recovery/ed25519")  a named identity's own (a relay operator, a group owner)
  * wallet   = b = sc_reduce32(k("sigelo/v1/monero/<w>"))            a = H_s(b), B = bG, A = aG
  * keeper   = K_j = k("sigelo/v1/keeper/<j>")                        j = keeper index
  * agent    = Ed25519 seed  k(K, "sigelo/v1/identity/<i>/ed25519/<n>")  i = account, on K not S
@@ -121,6 +122,27 @@ export const recoverySeed = (S: Uint8Array): Uint8Array => k(S, 'sigelo/v1/recov
  * nothing computable from, or equal to, the root recovery key or any other identity's commitment.
  */
 export const vendorRecoverySeed = (S: Uint8Array): Uint8Array => k(S, 'sigelo/v1/vendor/recovery/ed25519');
+
+/**
+ * A role's name (`roleRecoverySeed`): 2 to 32 of a-z, 0-9 and -, starting with a letter; never `vendor`,
+ * which has its own paths. Lower case only, so one role has one path.
+ */
+export const ROLE_NAME = /^[a-z][a-z0-9-]{1,31}$/;
+const roleName = (name: string): string => {
+  if (typeof name !== 'string' || !ROLE_NAME.test(name) || name === 'vendor') throw new SigeloError(`role: ${JSON.stringify(name)} is not a role name (2 to 32 of a-z, 0-9 and -, a letter first; not vendor)`);
+  return name;
+};
+
+/**
+ * Ed25519 seed for the recovery key of a named identity of the same root (a relay operator, a group's owner):
+ * its key is made where it is used (`sigelo-agent init --recovery <the public half>`), its recovery comes
+ * from the 25 words alone. Its own label per name, so no two such identities, nor the root's or the
+ * vendor's, share a commitment: nothing published links them (as vendorRecoverySeed).
+ */
+export const roleRecoverySeed = (S: Uint8Array, name: string): Uint8Array => k(S, `sigelo/v1/role/${roleName(name)}/recovery/ed25519`);
+
+/** The role's recovery public key, multibase: what `sigelo-agent init --recovery` takes. */
+export const roleRecoveryPublicKey = (S: Uint8Array, name: string): string => encodeKey(ed.getPublicKey(roleRecoverySeed(S, name)));
 
 /** `sha256:<hex>` of the vendor recovery public key: what the vendor genesis carries. */
 export const vendorRecoveryCommitment = (S: Uint8Array): string => commitmentOf(encodeKey(ed.getPublicKey(vendorRecoverySeed(S))));

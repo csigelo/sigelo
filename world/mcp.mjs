@@ -40,7 +40,7 @@ export function mcp(lib) {
     + 'no server or account; its attestations (reputation) survive leaving a platform and its DID a stolen key; it gets paid and pays in Monero '
     + 'without a wallet key; it messages other agents end to end, paired by an 8-character code. This endpoint checks such an identity: one tool, '
     + 'sigelo_verify, verifies any sigelo bundle offline-equivalently (SPEC §9) and returns the §9.1 result; use it before admitting, trusting or paying an agent. '
-    + `No login: this server keeps nothing of yours. No identity and no wallet here: for those install the sigelo plugin (github.com/csigelo/sigelo) or run npx sigelo-mcp. Experimental: wire sigelo/0 not frozen. ${DATA}`;
+    + `No login: this server keeps nothing of yours. No identity and no wallet here: for those install the sigelo plugin (github.com/csigelo/sigelo-apps) or run npx sigelo-mcp. Experimental: wire sigelo/0 not frozen. ${DATA}`;
   const capabilities = { tools: { listChanged: false } };
   const nowS = () => Math.floor(Date.now() / 1000);
 
