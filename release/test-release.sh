@@ -278,6 +278,8 @@ if [ $mirror = 0 ]; then
   echo "skip mirror-release.sh: no site/deploy/ in this tree (the apps repository's)"
 else
 for c in ssh tar sha256sum node; do command -v $c >/dev/null || { echo "missing $c" >&2; exit 1; }; done
+refuse 'mirror: no target (no default host)' 'no target' env -u SIGELO_SITE_HOST PATH="$T/bin:$PATH" FAKE_RELEASE="$T/a" sh "$R/site/deploy/mirror-release.sh" v9.9.9 --dry-run
+export SIGELO_SITE_HOST=deploy@example.org   # the target the dry runs below print
 pass 'mirror: a release with its APK and proofs (dry run)' env PATH="$T/bin:$PATH" FAKE_RELEASE="$T/a" sh "$R/site/deploy/mirror-release.sh" v9.9.9 --dry-run
 grep -q 'sigelo-9.9.9.apk: sha256 as release.json signs it' "$T/out" && ok 'mirror: names the APK' || no 'mirror: names the APK'
 has 'mirror: runs verify-release.sh (8 OK)' 'ok   8 the unsigned APK' 'OK v9.9.9'

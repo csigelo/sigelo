@@ -111,14 +111,14 @@ Today: linear history and no force-push are on; there are no required checks or 
 
 ```sh
 gh api -X PUT repos/csigelo/sigelo/branches/main/protection --input - <<'EOF'
-{"required_status_checks":{"strict":true,"checks":[{"context":"conformance-required"},{"context":"apk"},{"context":"dependency-review"}]},
- "enforce_admins":true,"required_pull_request_reviews":{"required_approving_review_count":0},
+{"required_status_checks":{"strict":true,"checks":[{"context":"conformance-required"},{"context":"apk"}]},
+ "enforce_admins":true,"required_pull_request_reviews":null,
  "restrictions":null,"required_linear_history":true,"allow_force_pushes":false,"allow_deletions":false}
 EOF
 gh repo edit csigelo/sigelo --delete-branch-on-merge=false --enable-merge-commit=false --enable-squash-merge=false --enable-rebase-merge
 ```
 
-Admins included: the account the maintainer operates cannot push `main` either. Zero reviews: owner and maintainer share that account, so a review would be self-review; the owner's approval is the APK signature. Push restrictions exist for organisations only.
+Admins included: the account the maintainer operates cannot push `main` either. No required review (it would also forbid the fast-forward push below): owner and maintainer share that account, so a review would be self-review; the owner's approval is the APK signature. dependency-review runs on pull requests only, so it is not a required check here. Push restrictions exist for organisations only.
 
 Every change:
 
@@ -126,14 +126,18 @@ Every change:
 git -C ../sigelo-public switch -C ci-check origin/main
 SIGELO_AUTHOR="$A" SIGELO_GO_MODULE=github.com/csigelo/sigelo/go sh release/publish.sh   # commits on ci-check
 git -C ../sigelo-public push --force-with-lease origin ci-check
-gh pr create -R csigelo/sigelo -B main -H ci-check -t "sync: <heading>" -b "private tree <sha>"
-gh pr checks <n> -R csigelo/sigelo --required
+gh workflow run conformance.yml -R csigelo/sigelo --ref ci-check   # branch pushes start no CI
 gh run view <id> -R csigelo/sigelo --json jobs -q '.jobs[]|"\(.name) \(.conclusion)"'   # every run, by hand
-gh pr merge <n> -R csigelo/sigelo --rebase --match-head-commit <sha>
+git -C ../sigelo-public push origin <sha>:main   # the same commit, a fast-forward
 git -C ../sigelo-public switch main && git -C ../sigelo-public pull --ff-only
 ```
 
-Never `--auto` or a merging watcher. Rebase merges make new SHAs: tag and build the merged commit.
+Never `gh pr merge`, `--auto` or a merging watcher: GitHub's rebase merge makes a new commit whose
+committer date carries a zone other than +0000, and `release/publish.sh --check-public` fails on
+any such new public commit (the earlier ones are its baseline). The fast-forward keeps the SHA CI
+tested, so tag and build exactly that commit. With the protection above, the required checks
+gate the push: the pushed commit must already have them green from the `ci-check` runs (UNVERIFIED
+against GitHub until the first sync this way).
 
 ## 10. Threat model of the release path
 

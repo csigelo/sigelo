@@ -35,8 +35,8 @@ comments, issues, releases (bots skipped) and last N commit messages. Fix a body
 `gh api`; its old text stays under "edited" until deleted on the web page.
 
 Not checked: CI greps generic shapes only (home paths, private addresses), without the
-private list. Public history before 2026-11-24 is unchecked, by decision; GitHub dates the
-commits it merges.
+private list. Published history is not rewritten. GitHub stamps the commits it merges with
+its own committer date; publish.sh checks only the commit it makes.
 
 ## On a hit
 

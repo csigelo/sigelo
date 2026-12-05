@@ -3,6 +3,13 @@
 Short commit hashes cited in this repository refer to the pre-publication development
 history, which is not public. This public history starts at the import of 2026-10-01.
 
+## unreleased
+
+- **relay:** `/stats` (usage counts) is the operator's: nginx answers 404 for it, `deploy/stats.sh` reads it on the host from 127.0.0.1:8791; the deploy gate refuses a proxied `/stats`.
+- **site deploy:** no default login target: `<user@host>` in the docs, `mirror-release.sh` takes it as an argument or `SIGELO_SITE_HOST` and refuses without one.
+- **release:** syncs reach main by a fast-forward push of the CI-tested commit, never `gh pr merge`; `--check-public` fails on a new public commit whose author or committer zone is not +0000.
+- **release:** the export gate adds generic shapes: addresses at the project domains but contact@, security@, noreply@; zone offsets other than +0000; ssh `user@host` targets.
+
 ## v0.1.24 — 2026-12-05
 
 - **This release:** both repositories: several devices on one identity (phases 1-3), sealed transfers `sigelo-transfer/1`, key-exchange vectors, the ceremony's post-quantum recipient, calls with ringback and a call bar.
@@ -49,8 +56,9 @@ history, which is not public. This public history starts at the import of 2026-1
 - **app:** the Mute switch is now a Notifications row on a contact's and a group's page: On (sound and banner), Quiet (badge only) or Off (nothing, the chat still receives), chosen in a sheet.
 - **app:** a small crossed bell beside the name in the chat and in the chat list when its notifications are not On.
 - **transfers:** big files direct or over Tor go `sigelo-transfer/1` between two apps of this version: each frame sealed (AES-256-GCM, 28 bytes more) under a key the manifest carries inside the X-Wing envelope.
-- **transfers:** so a recording of the bytes no longer rests on the channel's X25519 or P-256 alone. Receipts say `xfer: 1`; a contact seen so is pinned.
+- **transfers:** so a recording of the bytes no longer rests on the channel's X25519 or P-256 alone. Receipts say `xfer: 1`, and files to that contact carry a key.
 - **transfers:** a file from a pinned contact without a key is refused (`transfer_downgrade`, one sentence on the page). Older apps get `/0` as before.
+- **transfers:** a contact is pinned only once a file with a key came from it, never by a receipt alone: a file sent before the sender saw your receipt is taken, not refused.
 - **contact, key exchange:** no wire change. `@noble/post-quantum` pinned to exactly 0.7.1; `fixtures/kem-vectors.json` holds X-Wing and ML-KEM-768 known answers (draft-ietf-hpke-pq, as Go 1.27.1 ships them).
 - **contact, key exchange:** `test-kem-vectors.mjs` pins them byte for byte; `crosscheck/run.sh` section `xwing` checks noble against Go `crypto/hpke`, `crypto/mlkem` and node:crypto.
 - **ceremony:** `sigelo-offline ceremony` takes a post-quantum age recipient (`age1pq1…`, `age-keygen -pq`, age 1.3+) and `--recipient-file`.

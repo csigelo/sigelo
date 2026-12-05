@@ -6,7 +6,7 @@ Artefacts are built from a PUBLIC clone, never the private tree. `$S`: a scratch
 
 **Apps alone.** When ts/src is unchanged, only the apps release: ts/ keeps its version, the seven apps
 take `<v>` (build.sh, npm-publish.yml and release-apps.yml check each repository's own packages). Skip
-steps 2-8; mirror with `--apps-only`. First done for v0.1.23 (2026-12-03). The site names the apps
+steps 2-8; mirror with `--apps-only`. The site names the apps
 release once `site/src/releases/<v>.apps.SHA256SUMS` is in the deployed tree: deploy after the next `--apps` sync.
 
 1. Private repo: every apps package.json and lockfile (and ts/'s, unless alone),
@@ -14,7 +14,7 @@ release once `site/src/releases/<v>.apps.SHA256SUMS` is in the deployed tree: de
    CHANGELOG.md `## v<v> — <date>`; VERSIONING.md status line; site pins; apps/android/app/build.gradle
    `versionName '<v>'`, `versionCode` + 1 (apps/android/FDROID.md). `node site/build.mjs && node
    site/test/run.mjs`, `node apps/plugins/build.mjs --check` and `sh release/test-release.sh` pass. Commit.
-2. Protocol: sync and push ("Sync commands", `--check-public` first).
+2. Protocol: sync, CI on branch `sync`, then main ("Sync commands").
 3. In ../sigelo-public at that commit: `sh release/build.sh $S/a`, `sh release/build.sh $S/b`;
    `cmp $S/a/SHA256SUMS $S/b/SHA256SUMS` silent; `sh release/pack-test.sh $S/a` ends `ALL PASS (<n> checks)`.
 4. Tag that commit `v<v>` and `go/v<v>` (VERSIONING §4):
@@ -31,7 +31,7 @@ release once `site/src/releases/<v>.apps.SHA256SUMS` is in the deployed tree: de
 7. Read the tag's conformance.yml run; `gh workflow run macos.yml -R csigelo/sigelo --ref v<v>`; record both.
 8. `gh workflow run npm-publish.yml -R csigelo/sigelo -f tag=v<v>` publishes `sigelo` (OIDC, npm
    11.21.1; only if SHA256SUMS equals the release's). `npm view sigelo@<v>` before step 9.
-9. Apps: `--apps` sync and push (it refuses while npm lacks ts/'s version). In ../sigelo-apps-public
+9. Apps: `--apps` sync likewise (it refuses while npm lacks ts/'s version). In ../sigelo-apps-public
    (`npm ci`): steps 3-5 with `$S/p`, `$S/q` (one tag, `v<v>`; release-apps.yml builds the unsigned
    APK); the APK, signed offline into `$S/p/sigelo-<v>.apk` (apk-ceremony.md): `sh
    release/sign-release.sh v<v> $S/p --apk $S/p/sigelo-<v>.apk <cert_sha256> --unsigned <unsigned.apk>`;
@@ -44,10 +44,8 @@ release once `site/src/releases/<v>.apps.SHA256SUMS` is in the deployed tree: de
 
 ## Nightly on the maintainer's host
 
-A nightly timer runs `sigelo-nightly` (not in this repository) on a clean clone of the
-private HEAD, offline: the ts, Go (`--conformance`, `--impl` on ts), moadim, spend
-(`SIGELO_TEST_NO_LIVE=1`), mcp, world, accept and kit suites, the schema, doc budget and
-site checks, `npm run sim`. A failure leaves `FAILED` and at most one notification a day.
+`sigelo-nightly` (not in this repository) runs every offline suite and check, `npm run sim`
+included, on a clean clone of the private HEAD. Failures: `FAILED`, one notification a day.
 
 ## Signing (from v0.1.1; v0.1.0 is unsigned)
 
@@ -73,7 +71,11 @@ From the private repository, `A='csigelo <csigelo@users.noreply.github.com>'`:
 sh release/publish.sh --check-public
 SIGELO_AUTHOR="$A" SIGELO_GO_MODULE=github.com/csigelo/sigelo/go sh release/publish.sh
 SIGELO_AUTHOR="$A" sh release/publish.sh --apps ../sigelo-apps-public
-for r in sigelo-public sigelo-apps-public; do GIT_SSH_COMMAND='ssh -i ~/.ssh/sigelo_ed25519 -o IdentitiesOnly=yes' git -C ../$r push; done
+export GIT_SSH_COMMAND='ssh -i ~/.ssh/sigelo_ed25519 -o IdentitiesOnly=yes'
+git -C ../sigelo-public push -f origin HEAD:sync && gh pr create -R csigelo/sigelo -B main -H sync -f
+git -C ../sigelo-public push origin <sha>:main   # once every check is green
 ```
+
+Never `gh pr merge`: it restamps committer dates.
 
 Never exported: internal planning.
