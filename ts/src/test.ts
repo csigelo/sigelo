@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import * as ed from '@noble/ed25519';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
-import { Age, ceremony, dayOf, IMPORT_REFUSED, importRoot, keeperLastHonest, openTty, recover, recoverKeeper, recoverVendor, restore, restoreWords, roles, vendor, vendorChain, VENDOR_FILES } from './ceremony.js';
+import { Age, ceremony, checkRecipient, CLASSICAL_RECIPIENT_WARNING, dayOf, IMPORT_REFUSED, importRoot, keeperLastHonest, openTty, recipientFromFile, recover, recoverKeeper, recoverVendor, restore, restoreWords, roles, vendor, vendorChain, VENDOR_FILES } from './ceremony.js';
 import { JcsError, RawNumber } from './jcs.js';
 import {
   agentIdentitySeed, decodeMoneroWords, delegateIdentitySeed, deriveIdentity, deriveRoot, encodeMoneroWords, identitySeed, k, keeperRoot,
@@ -1106,6 +1106,9 @@ const fakeAge: Age = {
   decrypt: (_i, c) => c.slice(c.indexOf(10) + 1).map((x) => x ^ 0x5a),
 };
 const RCPT = 'age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p';
+// Syntactically an age1pq1… recipient (1,952 bech32 characters after the prefix); the fake age
+// never parses it. The real-age section below makes a real one with `age-keygen -pq`.
+const PQ_RCPT = 'age1pq1' + 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'.repeat(61);
 const cerTmp = mkdtempSync(join(tmpdir(), 'sigelo-ceremony-'));
 const OFFLINE = join(dirname(fileURLToPath(import.meta.url)), 'offline.js');
 // The ceremony takes only a canonical root (a human restores it as Monero words), so it runs
@@ -1173,6 +1176,24 @@ try {
   const forged = fakeAge.encrypt(RCPT, utf8ToBytes(JSON.stringify({ ...plain, public: { ...plain.public, treasury: d1.allowance.address } })));
   rejects('ceremony restore refuses a backup whose public values S does not reproduce', () => restore({ backup: forged, identity: '', net: 'stagenet', age: fakeAge }), 'fingerprint mismatch');
   rejects('ceremony refuses a bad recipient', () => ceremony({ net: 'stagenet', recipient: 'age1nope', out: join(cerTmp, 'bad'), age: fakeAge }), 'not an age recipient');
+  // age's post-quantum recipient (age1pq1…, 1,959 characters) is taken, a
+  // classical age1… still is (the CLI warns, below), a file holding one recipient is read as age reads it.
+  t('ceremony recipient kinds: age1pq1… is pq, age1… x25519, ssh-ed25519 ssh',
+    checkRecipient(PQ_RCPT) === 'pq' && checkRecipient(RCPT) === 'x25519' && checkRecipient('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl owner') === 'ssh');
+  const pqCer = ceremony({ net: 'stagenet', recipient: PQ_RCPT, out: join(cerTmp, 'pq'), keepers: 2, age: fakeAge, created: 1790000000, S: SC.slice() });
+  const pqPlain: Any = JSON.parse(txt(fakeAge.decrypt('', readFileSync(join(cerTmp, 'pq', 'backup.age')))));
+  t('ceremony with an age1pq1… recipient: age gets that recipient, the backup and fingerprint are the classical run\'s (no wire change)',
+    txt(readFileSync(join(cerTmp, 'pq', 'backup.age'))).startsWith(`FAKE ${PQ_RCPT}\n`) && pqPlain.mnemonic === scWords &&
+    pqCer.fingerprint === cer.fingerprint && same(pqPlain.public, plain.public) && pqPlain.v === 'sigelo-root/2');
+  rejects('ceremony refuses a truncated age1pq1… recipient, without printing all of it', () => checkRecipient(PQ_RCPT.slice(0, -1)), '(1958 characters)');
+  rejects('ceremony refuses an age1pq1… recipient with a character outside bech32', () => checkRecipient(PQ_RCPT.slice(0, -1) + 'b'), 'not an age recipient');
+  t('ceremony --recipient-file: comments, blank lines and CRLF skipped as age skips them',
+    recipientFromFile(`# created: 2026-12-04T00:00:00Z\r\n# public key: ${PQ_RCPT.slice(0, 20)}\r\n\r\n  ${PQ_RCPT}  \r\n`) === PQ_RCPT && recipientFromFile(RCPT + '\n') === RCPT);
+  rejects('ceremony --recipient-file refuses two recipients (one Owner per backup)', () => recipientFromFile(`${PQ_RCPT}\n${RCPT}\n`), 'holds 2 recipients');
+  rejects('ceremony --recipient-file refuses a file with no recipient', () => recipientFromFile('# only a comment\n\n'), 'holds 0 recipients');
+  rejects('ceremony --recipient-file refuses a line that is not a recipient', () => recipientFromFile('AGE-SECRET-KEY-PQ-1XXXX\n'), 'not an age recipient');
+  t('ceremony classical-recipient warning is the one plain sentence',
+    CLASSICAL_RECIPIENT_WARNING === 'This recipient is a classical X25519 key; a post-quantum age recipient (age1pq1…) protects the backup against a future break. Refused from the next release.');
   rejects('ceremony refuses to write into a non-empty directory', () => ceremony({ net: 'stagenet', recipient: RCPT, out, age: fakeAge }), 'not empty');
   rejects('ceremony refuses keeper 0 as the treasury keeper (one keeper = one wallet)', () => ceremony({ net: 'stagenet', recipient: RCPT, out: join(cerTmp, 'tk'), keepers: 2, treasuryKeeper: 0, age: fakeAge }), 'treasury-keeper');
 
@@ -1260,6 +1281,32 @@ try {
     fakePlain(join(cerTmp, 'imp1')).mnemonic === scWords && JSON.parse(imp1.out).vault === d1.vault.address && !leaks(imp1.out + imp1.err, SChex, scWords, recHex));
   const argvW = cli(['ceremony', '--net', 'stagenet', '--recipient', RCPT, '--out', join(cerTmp, 'argv'), ...scWords.split(' ')], standIn);
   t('ceremony CLI refuses words as arguments without echoing them', argvW.code === 2 && argvW.err.includes('never go on the command line') && !pairLeak(argvW.err, scWords));
+
+  // P2: the warning on a classical recipient (stderr, so stdout stays the JSON), none on age1pq1…;
+  // --recipient-file; exactly one of the two flags.
+  const WARN = CLASSICAL_RECIPIENT_WARNING;
+  t('ceremony CLI: a classical age1… recipient runs, with the one-sentence warning on stderr and stdout still JSON',
+    run1.code === 0 && run1.err.split('\n').includes(WARN) && !run1.out.includes(WARN) && JSON.parse(run1.out).files.includes('backup.age'));
+  const pq1 = cli(['ceremony', '--net', 'stagenet', '--recipient', PQ_RCPT, '--out', join(cerTmp, 'pq-cli'), '--keepers', '2'], standIn);
+  t('ceremony CLI: an age1pq1… recipient runs with no warning', pq1.code === 0 && !pq1.err.includes('classical') && readFileSync(join(cerTmp, 'pq-cli', 'backup.age'), 'utf-8').startsWith('FAKE\n'));
+  const rf = join(cerTmp, 'owner-pq.txt');
+  writeFileSync(rf, `# a comment age-keygen does not write, skipped all the same\n${PQ_RCPT}\n`);
+  const pq2 = cli(['ceremony', '--net', 'stagenet', '--recipient-file', rf, '--out', join(cerTmp, 'pq-file'), '--keepers', '2'], standIn);
+  t('ceremony CLI --recipient-file: runs, no warning, same public result as --recipient',
+    pq2.code === 0 && !pq2.err.includes('classical') && JSON.parse(pq2.out).keepers.length === 2);
+  const rfc = join(cerTmp, 'owner-classic.txt');
+  writeFileSync(rfc, RCPT + '\n');
+  const pq3 = cli(['ceremony', '--net', 'stagenet', '--recipient-file', rfc, '--out', join(cerTmp, 'classic-file')], standIn);
+  t('ceremony CLI --recipient-file with a classical recipient: runs and warns', pq3.code === 0 && pq3.err.split('\n').includes(WARN));
+  const both = cli(['ceremony', '--net', 'stagenet', '--recipient', RCPT, '--recipient-file', rf, '--out', join(cerTmp, 'both')], standIn);
+  const neither = cli(['ceremony', '--net', 'stagenet', '--out', join(cerTmp, 'neither')], standIn);
+  t('ceremony CLI: --recipient and --recipient-file together, or neither, exit 2 and write nothing',
+    both.code === 2 && neither.code === 2 && both.err.includes('one of --recipient or --recipient-file') && !existsSync(join(cerTmp, 'both')) && !existsSync(join(cerTmp, 'neither')));
+  const two = join(cerTmp, 'two.txt');
+  writeFileSync(two, `${PQ_RCPT}\n${RCPT}\n`);
+  const twoR = cli(['ceremony', '--net', 'stagenet', '--recipient-file', two, '--out', join(cerTmp, 'two')], standIn);
+  t('ceremony CLI --recipient-file with two recipients: exit 2, plain message, nothing written',
+    twoR.code === 2 && twoR.err.includes('holds 2 recipients') && !twoR.err.includes('    at ') && !existsSync(join(cerTmp, 'two')));
 
   // --human needs a terminal, and the two checks below need a session without one and a pty.
   // util-linux `setsid -w` and `script -qec` provide them on Linux; macOS has no setsid and a BSD
@@ -1456,6 +1503,34 @@ try {
     t('ceremony real age: restore --words (the 25 words from `age -d`) = restore --backup, plain and --reveal-all',
       r.code === 0 && wr.code === 0 && wr.out === r.out && rAll.code === 0 && wrAll.code === 0 && wrAll.out === rAll.out &&
       JSON.parse(wrAll.out).owner_backup.vault.spend_key === bytesToHex(realS));
+    t('ceremony real age: a classical recipient warns once, in the decided sentence', c.code === 0 && c.err.split('\n').filter((l) => l === CLASSICAL_RECIPIENT_WARNING).length === 1);
+    // P2: a post-quantum Owner key (age ≥ 1.3: age-keygen -pq), given as a recipients file.
+    const pqId = join(cerTmp, 'owner-pq.key'), pqRcptFile = join(cerTmp, 'owner-pq.pub');
+    const pqGen = spawnSync('age-keygen', ['-pq', '-o', pqId]);
+    if (pqGen.status !== 0) console.log(`SKIP ceremony real age, post-quantum recipient (this age-keygen has no -pq: ${pqGen.stderr.toString().trim()}; age >= 1.3 does)`);
+    else {
+      writeFileSync(pqRcptFile, spawnSync('age-keygen', ['-y', pqId]).stdout.toString());
+      const pqR = recipientFromFile(readFileSync(pqRcptFile, 'utf-8'));
+      const pqOut = join(cerTmp, 'real-pq');
+      const pc = cli(['ceremony', '--net', 'stagenet', '--recipient-file', pqRcptFile, '--out', pqOut, '--keepers', '2']);
+      const sealed = readFileSync(join(pqOut, 'backup.age'));
+      const pdec: Any = pc.code === 0 ? JSON.parse(spawnSync('age', ['-d', '-i', pqId, join(pqOut, 'backup.age')]).stdout.toString()) : {};
+      const pr = cli(['restore', '--backup', join(pqOut, 'backup.age'), '--identity', pqId, '--net', 'stagenet']);
+      const pS = pc.code === 0 ? rootFromMnemonic(pdec.mnemonic) : new Uint8Array(32);
+      t('ceremony real age, age1pq1…: age-keygen -pq gives a 1,959-character recipient the ceremony takes, with no warning',
+        checkRecipient(pqR) === 'pq' && pqR.length === 1959 && pc.code === 0 && !pc.err.includes('classical'));
+      t('ceremony real age, age1pq1…: backup.age has one mlkem768x25519 stanza and no X25519 one',
+        txt(sealed.subarray(0, 200)).startsWith('age-encryption.org/v1\n-> mlkem768x25519 ') && !txt(sealed).includes('\n-> X25519 '));
+      t('ceremony real age, age1pq1…: stock `age -d` opens it; restore reproduces fingerprint.txt and every K_j',
+        pdec.v === 'sigelo-root/2' && same(pdec.public, JSON.parse(pc.out).public) && pr.code === 0 &&
+        JSON.parse(pr.out).fingerprint + '\n' === readFileSync(join(pqOut, 'fingerprint.txt'), 'utf-8') &&
+        JSON.parse(pr.out).keepers.every((x: Any, j: number) => x.keeper_root_hex === bytesToHex(keeperRoot(pS, j))));
+      t('ceremony real age, age1pq1…: S is nowhere but inside backup.age',
+        !txt(sealed).includes(pdec.mnemonic) && !leaks(pc.out + pc.err + pr.out + pr.err, bytesToHex(pS), pdec.mnemonic, bytesToHex(recoverySeed(pS))) &&
+        filesOf(pqOut).filter((f) => f !== 'backup.age').every((f) => !leaks(readFileSync(join(pqOut, f), 'utf-8'), bytesToHex(pS), pdec.mnemonic, bytesToHex(recoverySeed(pS)))));
+      const pw = cli(['restore', '--backup', join(pqOut, 'backup.age'), '--identity', idFile, '--net', 'stagenet']);
+      t('ceremony real age, age1pq1…: the classical Owner identity does not open it (exit 2, age\'s reason)', pw.code === 2 && pw.err.includes('decrypting the backup') && pw.out === '');
+    }
   }
 } finally {
   rmSync(cerTmp, { recursive: true, force: true });

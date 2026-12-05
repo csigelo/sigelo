@@ -60,10 +60,33 @@ export function ageBinary(): Age | string {
   };
 }
 
-/** An age X25519 or plugin recipient (bech32 `age1…`), or an SSH public key age accepts. */
-export function checkRecipient(r: string): void {
-  if (/^age1[02-9ac-hj-np-z]{58,}$/.test(r) || /^ssh-(ed25519|rsa) [A-Za-z0-9+/=]+( \S*)?$/.test(r)) return;
-  throw new SigeloError(`ceremony: --recipient ${JSON.stringify(r)} is not an age recipient (age1… from age-keygen -y, or an ssh-ed25519 key)`);
+/**
+ * The recipients the ceremony takes, by kind: `pq` is age's post-quantum hybrid (ML-KEM-768 +
+ * X25519, `age1pq1…`, 1,959 characters; age ≥ 1.3, `age-keygen -pq`), `x25519` age's classical
+ * `age1…`, `ssh` an SSH public key age accepts. Anything else is refused.
+ */
+export type RecipientKind = 'pq' | 'x25519' | 'ssh';
+export function checkRecipient(r: string): RecipientKind {
+  if (/^age1pq1[02-9ac-hj-np-z]{1952}$/.test(r)) return 'pq';
+  if (/^age1[02-9ac-hj-np-z]{58,}$/.test(r)) return 'x25519';
+  if (/^ssh-(ed25519|rsa) [A-Za-z0-9+/=]+( \S*)?$/.test(r)) return 'ssh';
+  const shown = r.length > 80 ? `${JSON.stringify(r.slice(0, 40))}… (${r.length} characters)` : JSON.stringify(r);
+  throw new SigeloError(`ceremony: --recipient ${shown} is not an age recipient (age1pq1… from age-keygen -pq then -y, age1… from age-keygen -y, or an ssh-ed25519 key)`);
+}
+
+/** Printed (stderr) after a ceremony to a classical `age1…` recipient: accepted with this warning now, refused one release later. */
+export const CLASSICAL_RECIPIENT_WARNING = 'This recipient is a classical X25519 key; a post-quantum age recipient (age1pq1…) protects the backup against a future break. Refused from the next release.';
+
+/**
+ * The one recipient of an age recipients file (`age-keygen -y owner.key > owner.txt`): blank lines
+ * and `#` comments are skipped, as age skips them; more than one recipient is refused (the backup
+ * has one Owner), and so is none.
+ */
+export function recipientFromFile(text: string): string {
+  const lines = text.split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'));
+  if (lines.length !== 1) throw new SigeloError(`ceremony: --recipient-file holds ${lines.length} recipients; it must hold exactly one (the Owner's: age-keygen -y <identity file>)`);
+  checkRecipient(lines[0]!);
+  return lines[0]!;
 }
 
 type Derived = ReturnType<typeof deriveRoot>;

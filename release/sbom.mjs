@@ -23,8 +23,9 @@ import { fileURLToPath } from 'node:url';
 
 // The package directories release/build.sh packs (its npm loop).
 // The packages this tree holds (csigelo/sigelo: ts/; the apps repository: the other seven).
-// The lockstep npm names: in a package without a lockfile, a dependency on one of them at ^<v> is a
-// sibling too (the apps repository's apps/kit takes `sigelo` from the registry at ^<v>, released with it).
+// The project's npm names: in a package without a lockfile, a dependency on one of them at ^X.Y.Z is a
+// sibling too, at X.Y.Z (the apps repository's apps/kit takes `sigelo` from the registry at the version
+// the apps pin, which is older than theirs when the apps release alone).
 const LOCKSTEP = ['sigelo', 'sigelo-contact', 'sigelo-spend', 'sigelo-agent', 'sigelo-mcp', 'sigelo-recovery-kit', 'sigelo-key-agent', 'sigelo-transfer'];
 const ALL = ['ts', 'apps/contact', 'apps/keeper', 'apps/agent', 'apps/integrations/mcp', 'apps/kit', 'apps/keyagent', 'apps/transfer'];
 
@@ -75,10 +76,15 @@ try {
     const dir = join(root, p);
     const pkg = json(join(dir, 'package.json'));
     if (pkg.version !== v) die(`${p}/package.json is ${pkg.version}, ${PACKAGES[0]}/package.json is ${v}`);
-    const siblings = [];
+    const siblings = [], at = {};
     for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
       for (const [n, spec] of Object.entries(pkg[field] ?? {})) {
-        if (typeof spec === 'string' && (spec.startsWith('file:') || (LOCKSTEP.includes(n) && spec === `^${v}` && !existsSync(join(dir, 'package-lock.json'))))) { siblings.push(n); delete pkg[field][n]; }
+        if (typeof spec !== 'string') continue;
+        const pinned = LOCKSTEP.includes(n) && /^\^\d+\.\d+\.\d+$/.test(spec) && !existsSync(join(dir, 'package-lock.json'));
+        if (spec.startsWith('file:')) at[n] = json(join(dir, spec.slice(5), 'package.json')).version;
+        else if (pinned) at[n] = spec.slice(1);
+        else continue;
+        siblings.push(n); delete pkg[field][n];
       }
     }
     for (const n of siblings) if (!Object.values(names).includes(n) && !LOCKSTEP.includes(n)) die(`${p}: file: dependency ${n} is not a released package`);
@@ -109,7 +115,7 @@ try {
     for (const c of bom.components ?? []) add(keep(c));
     edge(self);
     for (const d of bom.dependencies ?? []) { edge(d.ref); for (const t of d.dependsOn ?? []) edge(d.ref, t); }
-    for (const n of siblings) edge(self, `${n}@${v}`);
+    for (const n of siblings) edge(self, `${n}@${at[n]}`);
   }
 } finally {
   rmSync(tmp, { recursive: true, force: true });

@@ -3,9 +3,9 @@
 Two things carry versions and move independently: the **wire** (`v` in every signed object,
 SPEC §3.1) and the **packages** (npm, the Go module). The wire moves rarely and loudly.
 
-**Status:** v0.1.22 (tags `v0.1.22`, `go/v0.1.22`, SSH-signed) is a draft pre-release: wire `sigelo/0`
-is not frozen (§1): last changed 2026-10-19, earliest freeze 2026-11-19; the page, `watch`, tiers, files and enrolment are experimental; the keeper runs
-mainnet with small amounts; no outside review yet. The eight packages are on npm at 0.1.22; v0.1.0 was unsigned and never on npm.
+**Status:** v0.1.24, protocol and apps (SSH-signed tags), a draft pre-release: wire `sigelo/0`
+is not frozen (§1), last changed 2026-10-19; the page, `watch`, tiers, files and enrolment are experimental; the keeper runs
+mainnet with small amounts; no outside review yet. On npm: `sigelo` and the seven apps, 0.1.24; v0.1.0 was never on npm.
 
 | Layer | Version |
 |---|---|
@@ -13,7 +13,7 @@ mainnet with small amounts; no outside review yet. The eight packages are on npm
 | Libraries: `ts/`, `go/`, `accept/` | semver |
 | Apps: `apps/` | semver |
 
-One version for both; the apps release from csigelo/sigelo-apps.
+The apps release from csigelo/sigelo-apps, alone if `sigelo` is unchanged.
 
 ## 1. The wire: `sigelo/0`
 
@@ -60,9 +60,9 @@ It is regenerated from documented seeds by `ts/src/gen_vectors.ts`, and CI diffs
 
 ## 4. Packages
 
-Semver, in lockstep in 0.x: `sigelo` (ts), `sigelo-spend`, `sigelo-agent`, `sigelo-mcp`,
-`sigelo-recovery-kit`, `sigelo-contact` (from 0.1.2), `sigelo-key-agent`, `sigelo-transfer`,
-the Go module. Each package states the wire versions it speaks. Until `1.0.0`, a minor bump may break the package
+Semver. `sigelo` (ts) and the Go module share one version; the apps (lockstep in 0.x)
+another: `sigelo-spend`, `sigelo-agent`, `sigelo-mcp`, `sigelo-recovery-kit`,
+`sigelo-contact` (from 0.1.2), `sigelo-key-agent`, `sigelo-transfer`. Each package states the wire versions it speaks. Until `1.0.0`, a minor bump may break the package
 API; it may never change the wire. A package that starts speaking `sigelo/1` gets a new major.
 The Go module is `github.com/csigelo/sigelo/go`, in the `go/` directory, so
 `go install github.com/csigelo/sigelo/go/cmd/sigelo-verify@v0.1.0` resolves through the tag

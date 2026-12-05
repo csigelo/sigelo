@@ -16,6 +16,7 @@
 # from v0.1.15 (after sigelo-agent, which it depends on) and sigelo-transfer from v0.1.21 (last). Each must be at
 # the tag's version and every tarball must exist before the first publish, so a slip stops the job
 # with nothing published rather than half a release.
+# GitHub lists a dispatch-only workflow once a push changes its file: a new repository's first push is not enough.
 name: npm publish
 on:
   # No tag trigger since 0.1.15: release.yml owns the tag; stage 5 of release/RELEASE-v2.md retires this file.

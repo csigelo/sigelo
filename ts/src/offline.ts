@@ -3,8 +3,8 @@
 /**
  * `sigelo-offline` — root seed for sigelo × Monero (MONERO.md §2, §4.5). Run it with no network.
  *
- *   sigelo-offline ceremony --net <net> --recipient <age1…> --out <dir> [--keepers N] [--treasury-keeper j]
- *                           [--human] [--import <file|-> --i-know-this-seed-was-cold]
+ *   sigelo-offline ceremony --net <net> (--recipient <age1pq1…|age1…> | --recipient-file <file>) --out <dir>
+ *                           [--keepers N] [--treasury-keeper j] [--human] [--import <file|-> --i-know-this-seed-was-cold]
  *   sigelo-offline restore  (--backup <backup.age> --identity <age identity file> | --words <file|-> [--keepers N]
  *                           [--fingerprint fingerprint.txt]) --net <net> [--reveal-all]
  *   sigelo-offline new      [--net <net>]
@@ -46,15 +46,17 @@
  */
 import { readFileSync } from 'node:fs';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
-import { Age, ageBinary, ceremony, checkRecipient, IMPORT_LIABILITY, importRoot, NextKey, openTty, recover, recoverKeeper, recoverVendor, restore, restoreWords, roles, vendor } from './ceremony.js';
+import { Age, ageBinary, ceremony, checkRecipient, CLASSICAL_RECIPIENT_WARNING, IMPORT_LIABILITY, importRoot, NextKey, openTty, recover, recoverKeeper, recipientFromFile, recoverVendor, restore, restoreWords, roles, vendor } from './ceremony.js';
 import { deriveRoot, newRoot, parseRoot, recoverySeed, roleRecoveryPublicKey, roleRecoverySeed, rootFromMnemonic } from './keys.js';
 import { Net } from './monero.js';
 import { Bundle, commitmentOf, Genesis, parseBytes, SigeloError, VERSION } from './sigelo.js';
 
 const USAGE = `sigelo-offline — root seed for sigelo × Monero (MONERO.md §2, §4.5)
 
-  sigelo-offline ceremony --net <net> --recipient <age1…> --out <dir> [--keepers N] [--treasury-keeper j]
-                          [--human] [--import <file|-> --i-know-this-seed-was-cold]
+  sigelo-offline ceremony --net <net> (--recipient <age1pq1…|age1…> | --recipient-file <file>) --out <dir>
+                          [--keepers N] [--treasury-keeper j] [--human] [--import <file|-> --i-know-this-seed-was-cold]
+      the Owner's age recipient: age1pq1… (post-quantum, age-keygen -pq) or a classical age1… (warned);
+      --recipient-file: a file holding it (age-keygen -y owner.key > owner.txt).
       --human: also show the 25 words to the person running it, on /dev/tty only (never stdout);
       refused without a terminal. --import: make the root of existing words, refused unless you
       vouch they were never in a hot wallet.
@@ -164,18 +166,21 @@ const NO_ARGV = (cmd: string): string => `${cmd}: unexpected argument — the 25
   (cmd === 'restore' ? 'pass --words <file> or --words - and type them on stdin' : 'pass --import <file|->');
 
 function cmdCeremony(args: string[]): void {
-  const { f, words, net, int } = parse('ceremony', args, ['net', 'recipient', 'out', 'keepers', 'treasury-keeper', 'import'], ['human', 'i-know-this-seed-was-cold']);
+  const { f, words, net, int } = parse('ceremony', args, ['net', 'recipient', 'recipient-file', 'out', 'keepers', 'treasury-keeper', 'import'], ['human', 'i-know-this-seed-was-cold']);
   if (words.length > 0) die(NO_ARGV('ceremony'));
-  if (!f['net'] || !f['recipient'] || !f['out']) die(`ceremony: --net, --recipient and --out are required\n\n${USAGE}`);
-  checkRecipient(f['recipient']!); // before looking for age: a typo is the likelier mistake
+  if (!f['net'] || !f['out'] || (f['recipient'] === undefined) === (f['recipient-file'] === undefined)) die(`ceremony: --net, --out and one of --recipient or --recipient-file are required\n\n${USAGE}`);
+  // before looking for age: a typo is the likelier mistake
+  const recipient = f['recipient'] ?? recipientFromFile(readFileSync(f['recipient-file']!, 'utf-8'));
+  const classical = checkRecipient(recipient) === 'x25519';
   if (f['i-know-this-seed-was-cold'] && f['import'] === undefined) die('ceremony: --i-know-this-seed-was-cold goes with --import <file|->');
   // Both refusals before anything is read or written: no terminal, or an import nobody vouched for.
   const opened = f['human'] ? openTty() : undefined;
   const tty = typeof opened === 'string' ? die(opened) : opened;
   const S = f['import'] === undefined ? undefined : importRoot(() => readWords(f['import']!), !!f['i-know-this-seed-was-cold']);
   if (S !== undefined) console.error(IMPORT_LIABILITY);
-  const r = ceremony({ net, recipient: f['recipient']!, out: f['out']!, keepers: int('keepers'), treasuryKeeper: int('treasury-keeper'), age: age(), S, tty });
+  const r = ceremony({ net, recipient, out: f['out']!, keepers: int('keepers'), treasuryKeeper: int('treasury-keeper'), age: age(), S, tty });
   S?.fill(0);
+  if (classical) console.error(CLASSICAL_RECIPIENT_WARNING); // once the backup exists: a refused run prints only why
   console.error(`ceremony: wrote ${r.files.join(', ')} to ${f['out']}. ${tty ? 'The 25 words went to /dev/tty and nowhere else' : 'S is gone'}; backup.age opens only with the Owner's age identity.\n` +
     'The 25 words are the vault: vault only, never a hot wallet.\n' +
     'Move each keeper-<j>.json to its keeper host and delete it here; keep fingerprint.txt beside backup.age.');

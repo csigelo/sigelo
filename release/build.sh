@@ -36,7 +36,9 @@
 # release/prepack.mjs pins the `file:` sibling dependencies to ^<v>). npm writes fixed mtimes
 # into the tar; release/normalize-tgz.mjs then replaces node's zlib output with stored deflate
 # blocks, so the same commit and typescript give the same bytes whatever node builds them.
-# All the packages carry one version; the build refuses otherwise.
+# The packages a tree holds carry one version; the build refuses otherwise. The seven apps move
+# together; `sigelo` keeps its own (the apps may release alone, VERSIONING.md), so a tree holding
+# both at different versions (the private one) is built from its two exports, never itself.
 #
 # Same commit + same Go toolchain ⇒ byte-identical binaries on any host: CGO off (no libc, no
 # host C toolchain), -trimpath (no build paths), -buildid= and -s -w (no build ID, no symbol or
@@ -77,8 +79,8 @@ src=$stage/src
 git clone -q --shared --no-checkout "$root" "$src"
 git -C "$src" -c advice.detachedHead=false checkout -q --detach "$commit"
 
-# The eight packages share one version (VERSIONING.md: packages use semver, in lockstep in 0.x); this
-# tree's are those of the eight it holds.
+# The packages this tree holds share one version (csigelo/sigelo: sigelo; the apps repository: the
+# seven, in lockstep). A tree holding both is built only while they agree.
 pkgs=
 for p in ts apps/contact apps/keeper apps/agent apps/integrations/mcp apps/kit apps/keyagent apps/transfer; do
 	[ -f "$src/$p/package.json" ] && pkgs="$pkgs $p"
@@ -88,7 +90,7 @@ lead=${pkgs# }; lead=${lead%% *}
 v=$(node -p 'require(process.argv[1]).version' "$src/$lead/package.json")
 for p in $pkgs; do
 	pv=$(node -p 'require(process.argv[1]).version' "$src/$p/package.json")
-	[ "$pv" = "$v" ] || { echo "build.sh: $p/package.json is $pv, $lead/package.json is $v; the packages move together" >&2; exit 1; }
+	[ "$pv" = "$v" ] || { echo "build.sh: $p/package.json is $pv, $lead/package.json is $v; one tree builds one version: build each repository's export (release/publish.sh)" >&2; exit 1; }
 done
 name_of() { case $1 in ts) echo sigelo ;; apps/contact) echo sigelo-contact ;; apps/keeper) echo sigelo-spend ;; apps/agent) echo sigelo-agent ;; apps/integrations/mcp) echo sigelo-mcp ;; apps/kit) echo sigelo-recovery-kit ;; apps/keyagent) echo sigelo-key-agent ;; apps/transfer) echo sigelo-transfer ;; esac; }
 has() { [ -f "$out/$1-$v.tgz" ]; }

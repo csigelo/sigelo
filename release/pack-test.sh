@@ -22,7 +22,8 @@
 #      with the prebuilt binary for this host, and `sha256sum -c SHA256SUMS`.
 # One script in both repositories, over what dist holds: in csigelo/sigelo's (sigelo-<v>.tgz and Go,
 # no app tarball) 1 installs sigelo alone and 2 is 2d alone, on a bundle the library makes; in the
-# apps repository's (no sigelo tarball, no Go) sigelo@<v> comes from the registry beside the seven, and 3 is skipped.
+# apps repository's (no sigelo tarball, no Go) sigelo comes from the registry beside the seven, at the version they
+# pin (which may be older than theirs: the apps can release alone), and 3 is skipped.
 # Every check prints `ok …`; the first failure prints `FAIL …` and exits 1. The last line is
 # `ALL PASS (<n> checks)`. Needs node ≥ 22.18, npm, go, and the registry for @noble/* (retried).
 set -eu
@@ -93,9 +94,15 @@ unset SIGELO_IDENTITY SIGELO_WALLET_URL SIGELO_WALLET_TOKEN SIGELO_WALLET_CONFIG
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR 2>/dev/null || true
 cd "$c"
 printf '{ "name": "consumer", "private": true, "type": "module" }\n' > package.json
-# the tarballs; in the apps repository's dist, sigelo itself from the registry, at exactly <v>
+# the tarballs; in the apps repository's dist, sigelo itself from the registry, at exactly the version
+# the apps pin (sigelo-agent's `sigelo: ^<sv>`): the protocol keeps its own version when the apps release alone
+sv=$v
+if [ $lib = 0 ]; then
+	sv=$(tar -xzOf "$dist/sigelo-agent-$v.tgz" package/package.json | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const d=JSON.parse(s).dependencies.sigelo??"";console.log(/^\^\d+\.\d+\.\d+$/.test(d)?d.slice(1):"")})')
+	[ -n "$sv" ] || fail "sigelo-agent-$v.tgz: its sigelo dependency is not ^X.Y.Z"
+fi
 set --; for t in $tgzs; do set -- "$@" "$dist/$t-$v.tgz"; done
-[ $lib = 1 ] || set -- "sigelo@$v" "$@"
+[ $lib = 1 ] || set -- "sigelo@$sv" "$@"
 retry npm install --no-audit --no-fund --silent "$@" \
 	> "$work/install.log" 2>&1 || { cat "$work/install.log" >&2; fail "npm install of the tarballs"; }
 for p in sigelo $tgzs; do
@@ -106,7 +113,7 @@ done
 [ -z "$(find node_modules -mindepth 3 -path '*/node_modules/sigelo/package.json')" ] || fail "a nested second copy of sigelo"
 [ -z "$(find node_modules -mindepth 3 -path '*/node_modules/sigelo-contact/package.json')" ] || fail "a nested second copy of sigelo-contact"
 [ -z "$(find node_modules -mindepth 3 -path '*/node_modules/sigelo-agent/package.json')" ] || fail "a nested second copy of sigelo-agent"
-ok "npm install of the tarballs ($tgzs) in $c (one shared sigelo $v, one sigelo-contact, one sigelo-agent)"
+ok "npm install of the tarballs ($tgzs) in $c (one shared sigelo $sv, one sigelo-contact, one sigelo-agent)"
 if [ $apps = 1 ]; then
 # sigelo-contact finds sigelo-transfer beside it, with its DTLS checks in place (TURN_OK; else it would not load).
 out=$(node --input-type=module -e "const { pathToFileURL } = await import('node:url'); const m = await import(pathToFileURL(process.argv[1]).href); const r = await m.loadRtc(); console.log(r ? 'TURN_OK ' + r.TURN_OK : 'none')" "$c/node_modules/sigelo-contact/transfer-node.mjs" 2>&1)
@@ -138,7 +145,7 @@ set +e; out=$(npx sigelo-agent accept sgl1x 2>&1); rc=$?; set -e
 ok "npx sigelo-agent contacts → no contacts yet; accept sgl1x → code_length (the installed sigelo-contact ran)"
 # The same as `npm i -g sigelo-agent`: a global install into a prefix of its own, its dependencies
 # met by the sigelo-contact tarball installed with it, and sigelo's (in the apps repository's dist, none:
-# sigelo@^<v> from the registry).
+# sigelo@^<sv> from the registry).
 gl=; [ $lib = 0 ] || gl="$dist/sigelo-$v.tgz"
 retry npm install -g --prefix "$work/prefix" --no-audit --no-fund --silent $gl "$dist/sigelo-contact-$v.tgz" "$dist/sigelo-agent-$v.tgz" "$dist/sigelo-transfer-$v.tgz" \
 	> "$work/global.log" 2>&1 || { cat "$work/global.log" >&2; fail "npm install -g --prefix of sigelo-agent"; }
