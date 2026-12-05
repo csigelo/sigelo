@@ -738,14 +738,15 @@ keeper that will hold the most** (the treasury keeper's, where separate), so its
 cross a wire; anywhere else, the host running it holds everything for its duration (§4.6).
 
 ```
-sigelo-offline ceremony --net <net> --recipient <age1…> --out <dir> [--keepers N] [--treasury-keeper j]
-                        [--human] [--import <file|-> --i-know-this-seed-was-cold]
+sigelo-offline ceremony --net <net> (--recipient <age1pq1…|age1…> | --recipient-file <file>) --out <dir>
+                        [--keepers N] [--treasury-keeper j] [--human] [--import <file|-> --i-know-this-seed-was-cold]
 sigelo-offline restore  --backup <dir>/backup.age --identity <age identity file> --net <net> [--reveal-all]
 sigelo-offline restore  --words <file|-> [--keepers N] [--fingerprint <dir>/fingerprint.txt] --net <net> [--reveal-all]
 ```
 
-1. Input: the Owner's **age recipient** (`age1…`, public), the network, how many keepers,
-   and which of them, if any, holds the treasury.
+1. Input: the Owner's **age recipient** (public): `age1pq1…`, post-quantum (`age-keygen -pq`,
+   age ≥ 1.3), or a classical `age1…`, accepted with a warning and refused from the next release;
+   the network, how many keepers, and which of them, if any, holds the treasury.
 2. Generate `S` (32 bytes, CSPRNG, uniform in `[1, l)` so it is a canonical Monero seed, §2).
 3. Derive (§2, `deriveRoot`): the vault (address only leaves the process), the `treasury` and
    `allowance` wallets, one keeper root `K_j` per keeper, the root identity seed (`n = 0`),

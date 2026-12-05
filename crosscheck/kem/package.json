@@ -1,0 +1,9 @@
+{
+  "name": "sigelo-crosscheck-kem",
+  "private": true,
+  "description": "The X-Wing / ML-KEM-768 implementation sigelo-contact uses, at the exact version apps/contact/package.json pins; installed into crosscheck/.work/kem by run.sh",
+  "license": "MIT",
+  "dependencies": {
+    "@noble/post-quantum": "0.7.1"
+  }
+}

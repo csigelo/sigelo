@@ -2,7 +2,8 @@ name: dependency-review
 # Every pull request: a dependency it adds or bumps fails this check if it has a known advisory of
 # moderate severity or above, or a licence outside the OSI-approved list below (release/RELEASE-v2.md
 # §7). An allow list, not a deny list: the non-OSI licences cannot be listed. GPL family left out on
-# purpose: this tree is MIT. A required check for main (§9).
+# purpose for third-party code: the protocol tree is MIT, the apps tree AGPL-3.0-only; our own
+# AGPL packages are allowed by name below. A required check for main (§9).
 on:
   pull_request:
 permissions: {}
@@ -17,3 +18,5 @@ jobs:
         with:
           fail-on-severity: moderate
           allow-licenses: 0BSD, Apache-2.0, BlueOak-1.0.0, BSD-2-Clause, BSD-3-Clause, EPL-2.0, ISC, MIT, MIT-0, MPL-2.0, Python-2.0, Unlicense, Zlib
+          # sigelo's own packages (AGPL-3.0-only from 0.1.22) when one app depends on another from npm
+          allow-dependencies-licenses: pkg:npm/sigelo-contact, pkg:npm/sigelo-agent, pkg:npm/sigelo-spend, pkg:npm/sigelo-mcp, pkg:npm/sigelo-recovery-kit, pkg:npm/sigelo-key-agent, pkg:npm/sigelo-transfer

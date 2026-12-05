@@ -15,6 +15,11 @@ vectors sigelo's authors did not write:
            ed25519-speccheck cases.json; end to end, libsodium (PyNaCl) signing
            "sigelo\\n" || JCS(body) with JCS from the Python reference; `base58` (PyPI) for
            sigelo's base58btc multibase.
+  X-Wing   the KEM sigelo-contact keys every contact with (@noble/post-quantum, driver-kem.mjs):
+           draft-ietf-hpke-pq's vectors as Go ships them (hpke-pq.json, checked by SHA-256), then
+           random keys and ciphertexts against Go crypto/hpke MLKEM768X25519 and crypto/mlkem, and
+           the ML-KEM-768 half against node:crypto (OpenSSL); apps/contact/fixtures/kem-vectors.json
+           too, where this tree has it.
 
 Run through run.sh (it builds the drivers and the venv). Writes results/latest/*.json (git-ignored;
 the committed results/*.json are a recorded run, copied there by hand); exit status 0 iff there is
@@ -66,6 +71,9 @@ DRIVERS = {
     'go': [os.path.join(WORK, 'sigelo-go-driver')],
     'ref-go': [os.path.join(WORK, 'ref-go-driver')],
     'ref-node': ['node', os.path.join(HERE, 'ref-node.cjs')],
+    'kem': ['node', os.path.join(HERE, 'driver-kem.mjs')],
+    'ref-kem-go': [os.path.join(WORK, 'ref-kem-go-driver')],
+    'ref-kem-node': ['node', os.path.join(HERE, 'ref-kem-node.mjs')],
 }
 
 
@@ -78,7 +86,7 @@ def batch(name, reqs):
     out = [json.loads(line) for line in p.stdout.decode().splitlines()]
     if len(out) != len(reqs):
         raise SystemExit(f'driver {name}: {len(reqs)} requests, {len(out)} answers')
-    if SELF_TEST and name in ('ts', 'go'):
+    if SELF_TEST and name in ('ts', 'go', 'kem'):
         # harness self-test: damage every 7th sigelo answer; every section must then report
         # divergences, which shows the comparisons can fail
         for a in out[::7]:
@@ -950,6 +958,148 @@ def multibase():
     RESULTS[sec] = c
 
 
+# ------------------------------------------------------------------ 4. X-Wing / ML-KEM-768
+
+HPKE_PQ_SHA256 = '963d5c3130d42d150ab0c70379c37b025effe0fa16efc9a15a9b5600a4981c95'  # Go 1.27.1
+
+
+def hpke_pq_vectors():
+    import hashlib
+    goroot = subprocess.run(['go', 'env', 'GOROOT'], stdout=subprocess.PIPE, check=True).stdout.decode().strip()
+    p = os.path.join(goroot, 'src', 'crypto', 'hpke', 'testdata', 'hpke-pq.json')
+    raw = open(p, 'rb').read()
+    if hashlib.sha256(raw).hexdigest() != HPKE_PQ_SHA256:
+        raise SystemExit(f'{p}: SHA-256 is not Go 1.27.1\'s ({HPKE_PQ_SHA256}); check the new file and update the pin')
+    return json.loads(raw)
+
+
+def rand_hex(k):
+    return bytes(R.getrandbits(8) for _ in range(k)).hex()
+
+
+def flip0(h):
+    return ('%02x' % (int(h[:2], 16) ^ 1)) + h[2:]
+
+
+def xwing():
+    sec = 'xwing'
+    c = {}
+
+    def count(key, good, detail):
+        c[key] = c.get(key, 0) + 1
+        c[key + '_agree'] = c.get(key + '_agree', 0) + bool(good)
+        if not good:
+            diverge(sec, {'check': key, **detail})
+
+    # (a) draft-ietf-hpke-pq vectors: X-Wing (0x647a) and ML-KEM-768 (0x0041)
+    vec = [v for v in hpke_pq_vectors() if v['kem_id'] in (0x647a, 0x0041)]
+    xw = [v for v in vec if v['kem_id'] == 0x647a]
+    ml = [v for v in vec if v['kem_id'] == 0x0041]
+    k = batch('kem', [{'op': 'xwpk', 'seed': v['skRm']} for v in xw] + [{'op': 'xwenc', 'pk': v['pkRm'], 'eseed': v['ikmE']} for v in xw]
+              + [{'op': 'xwdec', 'seed': v['skRm'], 'ct': v['enc']} for v in xw]
+              + [{'op': 'hpkexp', 'ss': v['shared_secret'], 'kem': v['kem_id'], 'kdf': v['kdf_id'], 'aead': v['aead_id'], 'info': v['info']} for v in xw if v['kdf_id'] == 1])
+    n_ = len(xw)
+    for i, v in enumerate(xw):
+        count('vector_xwing_pk', k[i].get('out') == v['pkRm'], {'i': i, 'kem': k[i]})
+        count('vector_xwing_encaps', k[n_ + i].get('out') == v['enc'] + v['shared_secret'], {'i': i, 'kem': k[n_ + i]})
+        count('vector_xwing_decaps', k[2 * n_ + i].get('out') == v['shared_secret'], {'i': i, 'kem': k[2 * n_ + i]})
+    # the driver's RFC 9180 exporter, which carries the Go comparisons below, on the vectors' exporter_secret
+    for v, a in zip([v for v in xw if v['kdf_id'] == 1], k[3 * n_:]):
+        count('vector_hpke_exporter_secret', a.get('out') == v['exporter_secret'], {'kem': a})
+    g = batch('ref-kem-go', [{'op': 'xwpk', 'seed': v['skRm']} for v in xw] + [{'op': 'mlpk', 'seed': v['skRm']} for v in ml]
+              + [{'op': 'mlenc', 'pk': v['pkRm'], 'm': v['ikmE']} for v in ml])
+    for v, a in zip(xw, g):
+        if a.get('out') != v['pkRm']:
+            ORACLE_SPLITS.append({'section': sec, 'case': 'hpke-pq xwing pk', 'go': a})
+    for i, v in enumerate(ml):
+        if g[len(xw) + i].get('out') != v['pkRm'] or g[len(xw) + len(ml) + i].get('out') != v['enc'] + v['shared_secret']:
+            ORACLE_SPLITS.append({'section': sec, 'case': 'hpke-pq ml-kem-768', 'go': [g[len(xw) + i], g[len(xw) + len(ml) + i]]})
+    k = batch('kem', [{'op': 'mlpk', 'seed': v['skRm']} for v in ml] + [{'op': 'mlenc', 'pk': v['pkRm'], 'm': v['ikmE']} for v in ml]
+              + [{'op': 'mldec', 'seed': v['skRm'], 'ct': v['enc']} for v in ml])
+    for i, v in enumerate(ml):
+        count('vector_mlkem_pk', k[i].get('out') == v['pkRm'], {'i': i, 'kem': k[i]})
+        count('vector_mlkem_encaps', k[len(ml) + i].get('out') == v['enc'] + v['shared_secret'], {'i': i, 'kem': k[len(ml) + i]})
+        count('vector_mlkem_decaps', k[2 * len(ml) + i].get('out') == v['shared_secret'], {'i': i, 'kem': k[2 * len(ml) + i]})
+
+    # (b) random X-Wing: keys, encapsulation one way and the other, tampered ciphertexts; the
+    # shared secrets meet through HPKE Export (Go exposes no raw X-Wing decapsulation)
+    cases = [{'seed': rand_hex(32), 'eseed': rand_hex(64), 'info': rand_hex(R.randint(0, 40)), 'ctx': rand_hex(R.randint(0, 40)), 'L': R.choice([16, 32, 64])} for _ in range(n(300))]
+    kp = batch('kem', [{'op': 'xwpk', 'seed': x['seed']} for x in cases])
+    gp = batch('ref-kem-go', [{'op': 'xwpk', 'seed': x['seed']} for x in cases])
+    for x, a, b in zip(cases, kp, gp):
+        count('random_xwing_pk', a.get('out') == b.get('out') and b.get('ok'), {'seed': x['seed'], 'kem': a, 'go': b})
+        x['pk'] = b.get('out', '')
+    ke = batch('kem', [{'op': 'xwenc', 'pk': x['pk'], 'eseed': x['eseed']} for x in cases])
+    for x, a in zip(cases, ke):
+        x['ct'] = a.get('out', '')[:-64] or '00'
+        x['bad'] = flip0(x['ct'])
+    # noble encapsulates, Go decapsulates (plain and tampered); noble's own exporter on the same ct
+    req = lambda ct: [{'op': 'xwexp', 'seed': x['seed'], 'ct': x[ct], 'info': x['info'], 'ctx': x['ctx'], 'L': x['L']} for x in cases]
+    for ct in ('ct', 'bad'):
+        kx, gx = batch('kem', req(ct)), batch('ref-kem-go', req(ct))
+        for x, a, b in zip(cases, kx, gx):
+            count(f'random_xwing_noble_encaps_go_decaps{"_tampered" if ct == "bad" else ""}', b.get('ok') and a.get('out') == b.get('out'), {'seed': x['seed'], 'eseed': x['eseed'], 'kem': a, 'go': b})
+    # Go encapsulates (its own randomness), noble decapsulates
+    gs = batch('ref-kem-go', [{'op': 'xwseal', 'pk': x['pk'], 'info': x['info'], 'ctx': x['ctx'], 'L': x['L']} for x in cases])
+    kx = batch('kem', [{'op': 'xwexp', 'seed': x['seed'], 'ct': b.get('out', '')[:2240], 'info': x['info'], 'ctx': x['ctx'], 'L': x['L']} for x, b in zip(cases, gs)])
+    for x, a, b in zip(cases, kx, gs):
+        count('random_xwing_go_encaps_noble_decaps', b.get('ok') and a.get('out') == b.get('out', '')[2240:], {'seed': x['seed'], 'kem': a, 'go': b})
+
+    # (c) random ML-KEM-768: noble against Go and node:crypto
+    mc = [{'seed': rand_hex(64), 'm': rand_hex(32)} for _ in range(n(300))]
+    pk_req = [{'op': 'mlpk', 'seed': x['seed']} for x in mc]
+    kp, gp, np_ = batch('kem', pk_req), batch('ref-kem-go', pk_req), batch('ref-kem-node', pk_req)
+    for x, a, b, d in zip(mc, kp, gp, np_):
+        count('random_mlkem_pk', b.get('ok') and a.get('out') == b.get('out') == d.get('out'), {'seed': x['seed'], 'kem': a, 'go': b, 'node': d})
+        x['pk'] = b.get('out', '')
+    enc_req = [{'op': 'mlenc', 'pk': x['pk'], 'm': x['m']} for x in mc]
+    ke, ge = batch('kem', enc_req), batch('ref-kem-go', enc_req)
+    for x, a, b in zip(mc, ke, ge):
+        count('random_mlkem_encaps', b.get('ok') and a.get('out') == b.get('out'), {'seed': x['seed'], 'm': x['m'], 'kem': a, 'go': b})
+        x['ct'], x['ss'] = b.get('out', '')[:-64] or '00', b.get('out', '')[-64:]
+        x['bad'] = flip0(x['ct'])
+    for ct in ('ct', 'bad'):
+        dreq = [{'op': 'mldec', 'seed': x['seed'], 'ct': x[ct]} for x in mc]
+        kd, gd, nd = batch('kem', dreq), batch('ref-kem-go', dreq), batch('ref-kem-node', dreq)
+        for x, a, b, d in zip(mc, kd, gd, nd):
+            want = x['ss'] if ct == 'ct' else b.get('out')
+            count(f'random_mlkem_decaps{"_tampered" if ct == "bad" else ""}', b.get('ok') and a.get('out') == b.get('out') == d.get('out') == want, {'seed': x['seed'], 'kem': a, 'go': b, 'node': d})
+    ns = batch('ref-kem-node', [{'op': 'mlseal', 'pk': x['pk']} for x in mc])
+    kd = batch('kem', [{'op': 'mldec', 'seed': x['seed'], 'ct': d.get('out', '')[:-64]} for x, d in zip(mc, ns)])
+    for x, a, d in zip(mc, kd, ns):
+        count('random_mlkem_openssl_encaps_noble_decaps', d.get('ok') and a.get('out') == d.get('out', '')[-64:], {'seed': x['seed'], 'kem': a, 'node': d})
+
+    # (d) apps/contact/fixtures/kem-vectors.json (the apps tree; absent from the protocol export)
+    fx = os.path.join(os.path.dirname(HERE), 'apps', 'contact', 'fixtures', 'kem-vectors.json')
+    if os.path.exists(fx):
+        F = json.load(open(fx))
+        xs = F['third_party']['xwing'] + F['derived']['xwing']
+        ms = F['third_party']['ml_kem_768'] + F['derived']['ml_kem_768']
+        gp = batch('ref-kem-go', [{'op': 'xwpk', 'seed': v['seed']} for v in xs])
+        ref = lambda v, ct: {'op': 'xwexp', 'seed': v['seed'], 'ct': v[ct], 'info': '', 'ctx': '', 'L': 32}
+        gx = batch('ref-kem-go', [ref(v, 'ct') for v in xs] + [ref(v, 'ct_tampered') for v in xs if 'ct_tampered' in v])
+        # the fixture's own ss and ss_tampered through the same exporter (driver-kem.mjs's RFC 9180 code)
+        tampered = [v for v in xs if 'ct_tampered' in v]
+        ex = lambda ss: {'op': 'expss', 'ss': ss, 'info': '', 'ctx': '', 'L': 32}
+        hx = batch('kem', [ex(v['ss']) for v in xs])
+        hxt = batch('kem', [ex(v['ss_tampered']) for v in tampered])
+        for i, v in enumerate(xs):
+            count('fixture_xwing_pk', gp[i].get('out') == v['pk'], {'seed': v['seed'], 'go': gp[i]})
+            count('fixture_xwing_ss', gx[i].get('ok') and gx[i].get('out') == hx[i].get('out'), {'seed': v['seed'], 'go': gx[i], 'kem': hx[i]})
+        for i, v in enumerate(tampered):
+            count('fixture_xwing_ss_tampered', gx[len(xs) + i].get('ok') and gx[len(xs) + i].get('out') == hxt[i].get('out'), {'seed': v['seed'], 'go': gx[len(xs) + i], 'kem': hxt[i]})
+        gr = batch('ref-kem-go', [{'op': 'mlpk', 'seed': v['seed']} for v in ms] + [{'op': 'mlenc', 'pk': v['pk'], 'm': v['rand']} for v in ms]
+                   + [{'op': 'mldec', 'seed': v['seed'], 'ct': v['ct_tampered']} for v in ms if 'ct_tampered' in v])
+        for i, v in enumerate(ms):
+            count('fixture_mlkem_pk', gr[i].get('out') == v['pk'], {'seed': v['seed'], 'go': gr[i]})
+            count('fixture_mlkem_encaps', gr[len(ms) + i].get('out') == v['ct'] + v['ss'], {'seed': v['seed'], 'go': gr[len(ms) + i]})
+        for i, v in enumerate([v for v in ms if 'ct_tampered' in v]):
+            count('fixture_mlkem_implicit_rejection', gr[2 * len(ms) + i].get('out') == v['ss_tampered'], {'seed': v['seed'], 'go': gr[2 * len(ms) + i]})
+    else:
+        c['fixture'] = 'absent (apps/contact is not in this tree)'
+    RESULTS[sec] = c
+
+
 # ------------------------------------------------------------------ main
 
 def main():
@@ -959,7 +1109,10 @@ def main():
     RFC = load_rfc8032()
     steps = [('jcs testdata', jcs_testdata), ('jcs random', jcs_random), ('jcs restricted', jcs_restricted),
              ('jcs numbers', jcs_numbers), ('monero base58', mon_base58), ('monero addresses', mon_addresses),
-             ('monero seeds', mon_seeds), ('ed25519', ed25519), ('base58btc multibase', multibase)]
+             ('monero seeds', mon_seeds), ('ed25519', ed25519), ('base58btc multibase', multibase), ('xwing', xwing)]
+    only = os.environ.get('CROSSCHECK_ONLY')
+    if only:
+        steps = [st for st in steps if st[0] == only] or sys.exit(f'CROSSCHECK_ONLY={only}: no such section')
     rows, per_step = None, []
     for name, f in steps:
         t = time.time()
@@ -1011,6 +1164,8 @@ def versions():
         'monero-python': md.version('monero'), 'PyNaCl': md.version('PyNaCl'), 'base58': md.version('base58'),
         'libsodium': nacl.bindings.sodium_version_string() if hasattr(nacl.bindings, 'sodium_version_string') else 'bundled with PyNaCl',
         'rfc8032.txt_bytes': os.path.getsize(os.path.join(WORK, 'rfc8032.txt')),
+        'noble-post-quantum': json.load(open(os.path.join(WORK, 'kem', 'node_modules', '@noble', 'post-quantum', 'package.json')))['version'],
+        'hpke-pq.json_sha256': HPKE_PQ_SHA256,
         'python': sys.version.split()[0], 'node': subprocess.run(['node', '--version'], stdout=subprocess.PIPE).stdout.decode().strip(),
         'go': subprocess.run(['go', 'version'], stdout=subprocess.PIPE).stdout.decode().strip(),
     }

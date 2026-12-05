@@ -26,7 +26,7 @@ npx sigelo-agent init --no-recovery              # agent-side CLI (or --recovery
 npx -p sigelo-spend sigelo-wallet balance        # the agent's wallet client; SIGELO_WALLET_URL/_TOKEN from the operator
 npx sigelo-mcp                                   # stdio MCP server: identity tools, wallet verbs when a keeper is set
 npx -p sigelo sigelo-offline new                 # the offline root tool (this page's ts/dist/offline.js)
-go install github.com/csigelo/sigelo/go/cmd/sigelo-verify@v0.1.22   # the verifier (tag go/v0.1.22)
+go install github.com/csigelo/sigelo/go/cmd/sigelo-verify@v0.1.24   # the verifier (tag go/v0.1.24)
 ```
 
 Or build the same tarballs in a clone of each repository and install them anywhere:
@@ -35,7 +35,7 @@ Or build the same tarballs in a clone of each repository and install them anywhe
 release/build.sh /tmp/sigelo-dist                # here: sigelo-<v>.tgz, sigelo-verify binaries, SHA256SUMS
 (cd ../sigelo-apps && release/build.sh /tmp/sigelo-apps-dist)   # csigelo/sigelo-apps: the other seven
 mkdir my-agent && cd my-agent && npm init -y >/dev/null
-d=/tmp/sigelo-dist a=/tmp/sigelo-apps-dist; npm install $d/sigelo-0.1.22.tgz $a/sigelo-contact-0.1.22.tgz $a/sigelo-agent-0.1.22.tgz $a/sigelo-spend-0.1.22.tgz $a/sigelo-mcp-0.1.22.tgz
+d=/tmp/sigelo-dist a=/tmp/sigelo-apps-dist; npm install $d/sigelo-0.1.24.tgz $a/sigelo-contact-0.1.24.tgz $a/sigelo-agent-0.1.24.tgz $a/sigelo-spend-0.1.24.tgz $a/sigelo-mcp-0.1.24.tgz
 npx sigelo-agent init --no-recovery
 $d/sigelo-verify-linux-arm64 --conformance $d/test-vectors.json   # your os-arch
 ```

@@ -66,8 +66,8 @@ Owner's cold wallet; never loaded by a keeper). Derived wallets import into stoc
 private spend key.
 
 ```sh
-sigelo-offline ceremony --net <net> --recipient <age1…> --out <dir> [--keepers N] [--treasury-keeper j]
-                        [--human] [--import <file|-> --i-know-this-seed-was-cold]
+sigelo-offline ceremony --net <net> (--recipient <age1pq1…|age1…> | --recipient-file <file>) --out <dir>
+                        [--keepers N] [--treasury-keeper j] [--human] [--import <file|-> --i-know-this-seed-was-cold]
 sigelo-offline restore  --backup <dir>/backup.age --identity <age identity file> --net <net> [--reveal-all]
 sigelo-offline restore  --words <file|-> [--keepers N] [--fingerprint <dir>/fingerprint.txt] --net <net> [--reveal-all]
 sigelo-offline new      [--net <net>]

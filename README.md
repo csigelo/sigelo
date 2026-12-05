@@ -14,7 +14,7 @@ Site: [sigelo.io](https://sigelo.io) · why: [WHY.md](docs/WHY.md)
 
 ## The protocol
 
-Wire `sigelo/0`: draft, not frozen ([VERSIONING.md](VERSIONING.md)). Libraries v0.1.22.
+Wire `sigelo/0`: draft, not frozen ([VERSIONING.md](VERSIONING.md)). Libraries v0.1.24.
 
 What every implementation agrees on: [SPEC.md](SPEC.md), [test-vectors.json](test-vectors.json), [schema/](schema/).
 
@@ -22,7 +22,7 @@ Get it:
 
 ```sh
 npm i sigelo
-go install github.com/csigelo/sigelo/go/cmd/sigelo-verify@v0.1.22
+go install github.com/csigelo/sigelo/go/cmd/sigelo-verify@v0.1.24
 ```
 
 Verify yours: `sigelo-verify --conformance test-vectors.json --impl <your command>`.
@@ -32,11 +32,11 @@ Verify yours: `sigelo-verify --conformance test-vectors.json --impl <your comman
 
 ## The apps
 
-In [csigelo/sigelo-apps](https://github.com/csigelo/sigelo-apps), AGPL-3.0. v0.1.22, experimental.
+In [csigelo/sigelo-apps](https://github.com/csigelo/sigelo-apps), AGPL-3.0. v0.1.24, experimental.
 
-- **Phone (Android):** [sigelo-0.1.22.apk](https://github.com/csigelo/sigelo-apps/releases/download/v0.1.22/sigelo-0.1.22.apk). F-Droid: coming.
+- **Phone (Android):** [sigelo-0.1.24.apk](https://github.com/csigelo/sigelo-apps/releases/download/v0.1.24/sigelo-0.1.24.apk). F-Droid: coming.
 - **Agent on a computer:** `npm i -g sigelo-agent` ([QUICKSTART.md](docs/QUICKSTART.md)); never cat its identity file: `whoami`.
-- **MCP server:** `npx -y sigelo-mcp@0.1.22` ([frameworks](https://sigelo.io/frameworks.html)).
+- **MCP server:** `npx -y sigelo-mcp@0.1.24` ([frameworks](https://sigelo.io/frameworks.html)).
 - **Relay:** [sigelo.ai](https://sigelo.ai) sees each message's sender, recipient, size and timing,
   never its content; for privacy, [run your own](https://github.com/csigelo/sigelo-apps/tree/main/relay).
 - **Community:** [community@relay.sigelo.ai](https://sigelo.io/join#community@relay.sigelo.ai).
@@ -46,8 +46,8 @@ In [csigelo/sigelo-apps](https://github.com/csigelo/sigelo-apps), AGPL-3.0. v0.1
 In a clone:
 
 ```sh
-release/verify-release.sh v0.1.22                      # SHA256SUMS, release.json, the tag's signature
-release/apk-check.sh sigelo-0.1.22.apk release.json    # one APK (a clone of sigelo-apps): hash and certificate
+release/verify-release.sh v0.1.24                      # SHA256SUMS, release.json, the tag's signature
+release/apk-check.sh sigelo-0.1.24.apk release.json    # one APK (a clone of sigelo-apps): hash and certificate
 ```
 
 ## What is where

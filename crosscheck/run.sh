@@ -6,6 +6,7 @@
 #   crosscheck/run.sh --quick      10 % of the random cases
 #   crosscheck/run.sh --self-test  damages sigelo's answers on purpose; passes only if every
 #                                  section reports divergences (the comparisons can fail)
+#   CROSSCHECK_ONLY=xwing crosscheck/run.sh   one section (names: crosscheck.py main())
 #
 # Idempotent. Everything fetched or built lives in crosscheck/.work/ (git-ignored) and is
 # reused on the next run. NETWORK is needed only for what is missing from .work/:
@@ -13,8 +14,11 @@
 #   - PyPI: monero, PyNaCl, base58 and their dependencies, pinned, into a venv
 #   - rfc8032.txt from rfc-editor.org, checked against a SHA-256
 # plus, if absent, ts/node_modules (`cd ts && npm ci`) and the Go module cache entry for
-# filippo.io/edwards25519 — both are sigelo's own dependencies, not oracles. Offline with a
-# populated .work/ it runs without network. Needs: git, python3 (venv), node >= 22, go.
+# filippo.io/edwards25519 — both are sigelo's own dependencies, not oracles — and, for section
+# xwing, @noble/post-quantum from kem/package-lock.json (npm ci into .work/kem, integrity-checked
+# by npm). Section xwing's oracles are Go's standard library (crypto/hpke, crypto/mlkem; its
+# hpke-pq.json vectors are read from GOROOT and checked by SHA-256) and node:crypto, nothing fetched. Offline with a
+# populated .work/ it runs without network. Needs: git, python3 (venv), node >= 24.7 (ML-KEM in node:crypto), go >= 1.26 (crypto/hpke).
 # Nothing outside crosscheck/.work and crosscheck/results/latest (both git-ignored) is written; ts/ and go/ are only read
 # (ts is compiled into .work/ts-dist; the Go driver adds its three exports by -overlay).
 set -eu
@@ -75,7 +79,16 @@ node "$ROOT/ts/node_modules/typescript/bin/tsc" -p "$ROOT/ts/tsconfig.json" --ou
 printf '{"Replace":{"%s/go/zz_crosscheck_export.go":"%s/go-driver/export.go.txt"}}\n' "$ROOT" "$HERE" > "$W/overlay.json"
 (cd "$HERE/go-driver" && go build -overlay "$W/overlay.json" -o "$W/sigelo-go-driver" .)
 printf 'module webpki.org/jsoncanonicalizer\n\ngo 1.13\n' > "$W/jcs-ref/go/src/webpki.org/jsoncanonicalizer/go.mod"
+# the reference's canonicalize.js is CommonJS; a "type": "module" package.json above crosscheck/
+# (the apps tree's root) would make Node load it as ESM
+printf '{"type":"commonjs"}\n' > "$W/jcs-ref/node-es6/package.json"
 (cd "$HERE/ref-go" && go build -o "$W/ref-go-driver" .)
+(cd "$HERE/ref-kem-go" && go build -o "$W/ref-kem-go-driver" .)
+if ! cmp -s "$HERE/kem/package-lock.json" "$W/kem/package-lock.json" || [ ! -d "$W/kem/node_modules/@noble/post-quantum" ]; then
+  echo "network (unless npm's cache has it): @noble/post-quantum per kem/package-lock.json"
+  rm -rf "$W/kem" && mkdir -p "$W/kem" && cp "$HERE/kem/package.json" "$HERE/kem/package-lock.json" "$W/kem/"
+  (cd "$W/kem" && retry npm ci --ignore-scripts --no-audit --no-fund --silent)
+fi
 
 case "${1:-}" in
   --quick) export CROSSCHECK_SCALE=0.1 ;;
