@@ -12,7 +12,7 @@
 import * as ed from '@noble/ed25519';
 import { sha256, sha512 } from '@noble/hashes/sha2.js';
 import { bytesToHex, concatBytes, randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
-import { canonicalize, JcsError, parse, parseBytes, RawNumber } from './jcs.js';
+import { canonicalize, canonicalizeBody, JcsError, parse, parseBytes, RawNumber } from './jcs.js';
 import { decodeAddress, verifySigeloMoneroSigAddr } from './monero.js';
 
 // @noble/ed25519 v3 keeps the synchronous API behind an injected hash so the package can stay
@@ -86,6 +86,8 @@ function b58encode(bytes: Uint8Array): string {
  * bounds leave a margin and are the same in go/primitives.go.
  */
 const MAX_KEY_CHARS = 64, MAX_SIG_CHARS = 100;
+/** SPEC §9 step 2: a bundle carries at most this many rotations (wire change of 2026-12-13). */
+export const MAX_ROTATIONS = 1024;
 
 /** Only called on a string unmb has checked: every character a digit, the length bounded. */
 function b58decode(s: string): Uint8Array {
@@ -142,9 +144,12 @@ function publicKey(key: unknown): void {
 
 // ---------------------------------------------------------------- primitives
 
-/** `"sigelo\n" || JCS(body)` — the bytes every sigelo signature covers (SPEC §3). */
+/**
+ * `"sigelo\n" || JCS(body)` — the bytes every sigelo signature covers (SPEC §3). A body nested
+ * deeper than MAX_BODY_DEPTH (509) has none: signing refuses it, and a signature over one fails.
+ */
 export function signingInput(body: unknown): Uint8Array {
-  return concatBytes(PREFIX, utf8ToBytes(canonicalize(body)));
+  return concatBytes(PREFIX, utf8ToBytes(canonicalizeBody(body)));
 }
 
 /** `did:sigelo:` + multibase SHA-256 of the canonical genesis (SPEC §4). */
@@ -201,7 +206,9 @@ const NOT_STRING = ['iat', 'exp', 'recovery', 'claims', 'amount', 'genesis', 'ro
 /** §3.1: an envelope is exactly these members. Nothing outside `body` is signed, so an extra one is data no signature covers. */
 const ENVELOPE: Partial<Record<Slot, string[]>> = { rotation: ['body', 'sig', 'sig_next', 'next_genesis'], binding: ['body', 'sig_id', 'sig_addr'], attestation: ['body', 'sig'] };
 function envelope(env: object, slot: Slot): void {
-  for (const f of Object.keys(env)) if (!ENVELOPE[slot]!.includes(f)) throw new SigeloError(`${slot}: unknown envelope field ${JSON.stringify(f)}`);
+  // The first unknown key in JCS order: JavaScript lists integer-like keys ("0") first, Go keeps text order.
+  const bad = Object.keys(env).filter((f) => !ENVELOPE[slot]!.includes(f)).sort();
+  if (bad.length) throw new SigeloError(`${slot}: unknown envelope field ${JSON.stringify(bad[0])}`);
 }
 
 /**
@@ -218,19 +225,21 @@ export function structure(body: unknown, slot: Slot): void {
   } catch (e) {
     throw new SigeloError(`${slot}: ${e instanceof JcsError ? e.message : String(e)}`);
   }
-  for (const f of REQUIRED[slot]) if (!(f in b)) throw new SigeloError(`${slot}: missing ${f}`);
+  for (const f of REQUIRED[slot]) if (!Object.hasOwn(b, f)) throw new SigeloError(`${slot}: missing ${f}`);
   // §3.1: no other top-level keys. An unknown field is data nobody agreed to sign over, and
   // the next implementation may treat it as meaningful; there is no safe way to ignore it.
-  for (const f of Object.keys(b)) if (!REQUIRED[slot].includes(f) && !OPTIONAL[slot].includes(f)) throw new SigeloError(`${slot}: unknown field ${JSON.stringify(f)}`);
-  if (b['v'] !== VERSION) throw new SigeloError(`${slot}: unknown v ${JSON.stringify(b['v'])}`);
-  if (b['typ'] !== slot) throw new SigeloError(`${slot}: typ is ${JSON.stringify(b['typ'])}`);
+  // Reasons name keys in JCS order (UTF-16 units, `.sort()`), so ts and go/ name the same one.
+  const unknown = Object.keys(b).filter((f) => !REQUIRED[slot].includes(f) && !OPTIONAL[slot].includes(f)).sort();
+  if (unknown.length) throw new SigeloError(`${slot}: unknown field ${JSON.stringify(unknown[0])}`);
+  if (b['v'] !== VERSION) throw new SigeloError(`${slot}: unknown v ${canonicalize(b['v'])}`);
+  if (b['typ'] !== slot) throw new SigeloError(`${slot}: typ is ${canonicalize(b['typ'])}`);
   for (const [f, x] of Object.entries(b)) {
     if ((f === 'iat' || f === 'exp') && !(Number.isSafeInteger(x) && (x as number) >= 0)) throw new SigeloError(`${slot}: ${f} is not a non-negative integer`);
     if (!NOT_STRING.includes(f) && typeof x !== 'string') throw new SigeloError(`${slot}: ${f} is not a string`);
   }
-  if ('exp' in b && !((b['exp'] as number) > (b['iat'] as number))) throw new SigeloError(`${slot}: exp is not after iat`);
+  if (Object.hasOwn(b, 'exp') && !((b['exp'] as number) > (b['iat'] as number))) throw new SigeloError(`${slot}: exp is not after iat`);
   // §2: a nonce is z + base58btc, at most 64 characters — except §5.2's, the world's to choose.
-  if ('nonce' in b && slot !== 'challenge' && !NONCE.test(b['nonce'] as string)) throw new SigeloError(`${slot}: nonce is not z + base58btc (at most 64 characters)`);
+  if (Object.hasOwn(b, 'nonce') && slot !== 'challenge' && !NONCE.test(b['nonce'] as string)) throw new SigeloError(`${slot}: nonce is not z + base58btc (at most 64 characters)`);
   if (slot === 'genesis') {
     publicKey(b['key']); // fail closed on a key that is not multicodec ed25519-pub, or no usable point
     const rec = b['recovery'];
@@ -241,8 +250,8 @@ export function structure(body: unknown, slot: Slot): void {
   }
   if (slot === 'rotation') {
     if (b['reason'] !== 'voluntary' && b['reason'] !== 'recovery') throw new SigeloError('rotation: unknown reason');
-    if ((b['reason'] === 'recovery') !== ('recovery_key' in b)) throw new SigeloError('rotation: recovery_key present iff reason is recovery');
-    if ('recovery_key' in b) publicKey(b['recovery_key']);
+    if ((b['reason'] === 'recovery') !== Object.hasOwn(b, 'recovery_key')) throw new SigeloError('rotation: recovery_key present iff reason is recovery');
+    if (Object.hasOwn(b, 'recovery_key')) publicKey(b['recovery_key']);
     if (b['next'] === b['id']) throw new SigeloError('rotation: next == id');
   }
   if (slot === 'binding' && b['method'] === 'ed25519-test') publicKey(b['addr']); // §6.1a: addr is a public key
@@ -250,7 +259,7 @@ export function structure(body: unknown, slot: Slot): void {
   // §3.1 / §6.3: `amount` is a STRING of atomic units. A JSON number would be a float in some
   // language's parser (§3 forbids those in signed objects); "0.15" and "-1" are not atomic
   // units at all. The canonicalizer cannot catch either, because both are legal JSON strings.
-  if (slot === 'invoice' && 'amount' in b && !(typeof b['amount'] === 'string' && /^(0|[1-9][0-9]*)$/.test(b['amount'])))
+  if (slot === 'invoice' && Object.hasOwn(b, 'amount') && !(typeof b['amount'] === 'string' && /^(0|[1-9][0-9]*)$/.test(b['amount'])))
     throw new SigeloError(`invoice: amount is not a decimal string of atomic units ${JSON.stringify(b['amount'])}`);
   if (slot === 'bundle') {
     for (const a of ['rotations', 'bindings', 'attestations', 'issuers']) if (!Array.isArray(b[a])) throw new SigeloError(`bundle: ${a} is not an array`);
@@ -283,13 +292,20 @@ function resolveChain(g0: Genesis, rotations: Rotation[]): { chain: string[]; re
   const chain = [cur];
   let recovered = 0; // §6.1: index of the DID the most recent recovery rotated into; earlier DIDs are superseded
   const genesisOf = new Map<string, Genesis>([[cur, g0]]);
-  for (const r of rotations) genesisOf.set(did(r.next_genesis), r.next_genesis);
+  // Rotations by `id`, and the chain as a set: a scan of every rotation at every node made a long
+  // chain quadratic (8 000 rotations: 28 s in go/), with the outcome unchanged (§12.6: bounded).
+  const at = new Map<string, Rotation[]>(), seen = new Set(chain);
+  for (const r of rotations) {
+    genesisOf.set(did(r.next_genesis), r.next_genesis);
+    const here = at.get(r.body.id);
+    if (here) here.push(r); else at.set(r.body.id, [r]);
+  }
   let commitment = g0.recovery;
   for (;;) {
     // 1. §7: the NEXT key countersigns every rotation (`sig_next`), so no chain can enter a DID
     // whose holder did not sign the entry: a genesis that copies a victim's public commitment
     // cannot rotate into the victim's DID and inherit its attestations (review of 2026-10-19).
-    const candidates = rotations.filter((r) => r.body.id === cur && verifySig(r.next_genesis.key, r.body, r.sig_next));
+    const candidates = (at.get(cur) ?? []).filter((r) => verifySig(r.next_genesis.key, r.body, r.sig_next));
     const recovery = candidates.filter((r) => r.body.reason === 'recovery' && commitment !== null && // 2
       commitmentOf(r.body.recovery_key!) === commitment && verifySig(r.body.recovery_key, r.body, r.sig) &&
       did(r.next_genesis) === r.body.next);
@@ -323,9 +339,10 @@ function resolveChain(g0: Genesis, rotations: Rotation[]): { chain: string[]; re
     }
     // 5: a `next` already in the chain is a cycle. Only a key holder can produce one, it has
     // no legitimate meaning, and following it would hang the verifier — so reject, never loop.
-    if (chain.includes(chosen.body.next)) throw new SigeloError(`chain: cycle back to ${chosen.body.next}`);
+    if (seen.has(chosen.body.next)) throw new SigeloError(`chain: cycle back to ${chosen.body.next}`);
     cur = chosen.body.next;
     chain.push(cur);
+    seen.add(cur);
     if (chosen.body.reason === 'recovery') recovered = chain.length - 1;
   }
 }
@@ -361,6 +378,9 @@ export function verify(bundle: Bundle, now: number, knownIssuers?: Record<string
   const d0 = did(bundle.genesis);
   // 2. Structure
   structure(bundle, 'bundle');
+  // §9 step 2: at most 1024 rotations, before any is read. Each can cost two signature checks and the
+  // presenter picks the count: 8 000 took a phone about 100 s. Bounded work, not just termination.
+  if (bundle.rotations.length > MAX_ROTATIONS) throw new SigeloError(`rotations: more than ${MAX_ROTATIONS}`);
   for (const r of bundle.rotations) {
     structure(r?.body, 'rotation');
     // §3.1: the envelope is part of the same rule, and a rotation defines the identity, so a
@@ -384,9 +404,12 @@ export function verify(bundle: Bundle, now: number, knownIssuers?: Record<string
   for (const r of bundle.rotations) genesisOf.set(did(r.next_genesis), r.next_genesis);
   // 4. Issuers — derived by hashing, so no key/value pair can disagree (SPEC §8). A locally
   // known genesis wins over the presented copy; honest copies are identical anyway.
+  // The caller's map is keyed too, so an entry counts only under its own DID: a name that is not
+  // the hash of its genesis would bring back the key/value pair §8 removes.
   const issuers = new Map<string, Genesis>();
-  for (const [k, g] of Object.entries(knownIssuers ?? {})) issuers.set(k, g);
+  for (const [k, g] of Object.entries(knownIssuers ?? {})) if (pinned(k, g)) issuers.set(k, g);
   for (const g of bundle.issuers) if (!issuers.has(did(g))) issuers.set(did(g), g);
+  const pos = new Map(chain.map((d, i) => [d, i])); // membership by lookup, not a scan per item
   // 5. Attestations — discarded individually; one bad attestation does not sink a bundle.
   const attestations: Record<string, AttestationBody[]> = {};
   let rejectedAttestations = 0;
@@ -394,7 +417,7 @@ export function verify(bundle: Bundle, now: number, knownIssuers?: Record<string
     const body = a?.body; // may be malformed: everything below is guarded by badAttestations
     const iss = issuers.get(body?.iss);
     if (badAttestations.has(i) || iss === undefined || !verifySig(iss.key, body, a.sig) ||
-        !(body.iat <= now && now < body.exp) || !chain.includes(body.sub)) {
+        !(body.iat <= now && now < body.exp) || !pos.has(body.sub)) {
       rejectedAttestations++;
     } else {
       (attestations[body.iss] ??= []).push(body); // grouped by iss, in bundle order (§9.1)
@@ -406,7 +429,7 @@ export function verify(bundle: Bundle, now: number, knownIssuers?: Record<string
   for (const [i, b] of bundle.bindings.entries()) {
     const body = b?.body; // as above: guarded by badBindings (so is `b` itself: it may be null)
     const g = genesisOf.get(body?.id);
-    if (badBindings.has(i) || g === undefined || !chain.includes(body.id) || !verifySig(g.key, body, b.sig_id) ||
+    if (badBindings.has(i) || g === undefined || !pos.has(body.id) || !verifySig(g.key, body, b.sig_id) ||
         !(body.iat <= now && now < body.exp)) {
       rejectedBindings++;
       continue;
@@ -426,13 +449,22 @@ export function verify(bundle: Bundle, now: number, knownIssuers?: Record<string
     // §6.1: a DID before the most recent recovery is presumed stolen, so nothing it bound is
     // payable. The rule is positional in the chain, never by `iat`: the thief chooses `iat`.
     // A voluntary rotation implies no theft, so DIDs after the last recovery keep their bindings.
-    if (chain.indexOf(body.id) < recovered) bindings.push({ body, proof: 'superseded' });
+    if (pos.get(body.id)! < recovered) bindings.push({ body, proof: 'superseded' });
     else if (proof === 'proven' && body.method === 'monero') bindings.push({ body, proof, network: decodeAddress(body.addr).net });
     else bindings.push({ body, proof });
   }
   // 7. Return. No scores, no ranking — weighting is the caller's job.
   return { did: chain[chain.length - 1]!, chain, recovery, attestations, bindings,
     rejected: { attestations: rejectedAttestations, bindings: rejectedBindings } };
+}
+
+/**
+ * A caller's pinned issuer: used only under the DID its genesis hashes to (§8), and only a genesis (an object): null, a
+ * number or a string hashes to a DID too, and an attestation naming that DID would reach a non-object. Never throws.
+ */
+function pinned(name: string, g: unknown): boolean {
+  if (g === null || typeof g !== 'object' || Array.isArray(g)) return false;
+  try { return did(g) === name; } catch { return false; }
 }
 
 // ---------------------------------------------------------------- constructors
@@ -474,6 +506,14 @@ export function keygen(opts: {
     created: opts.created ?? rfc3339(Date.now()), nonce: asNonce(opts.nonce, 16),
   };
   structure(genesis, 'genesis');
+  // A commitment to the identity key itself lets whoever steals that key also sign the recovery
+  // (§7.1 then hands the thief the identity): theft is as terminal as with recovery: null. A warning,
+  // not a refusal: such a genesis is legal, and the vectors build one (the attacker's, rotation_hostile).
+  if (genesis.recovery !== null && genesis.recovery === commitmentOf(genesis.key)) {
+    console.warn('\n*** sigelo: keygen with the recovery key = the identity key ***\n' +
+      'Whoever steals the identity key can also sign the recovery, so theft is terminal, as with recovery: null.\n' +
+      'Generate the recovery key offline and pass its public key (SPEC §4).\n');
+  }
   return { did: did(genesis), genesis, secret, key: genesis.key };
 }
 

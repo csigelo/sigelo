@@ -290,7 +290,8 @@ func buildCases(text []byte) (cases []implCase, inexpressible []string, err erro
 
 	// ---- positive: the bundles with a full §9.1 expectation
 	for _, n := range []string{"bundle", "bundle_minimal", "bundle_recovered",
-		"bundle_retired_recovery_at_genesis", "bundle_retired_recovery_later_iat", "bundle_recovery_null_commitment"} {
+		"bundle_retired_recovery_at_genesis", "bundle_retired_recovery_later_iat", "bundle_recovery_null_commitment",
+		"rotation_recovery_iat_far_apart"} {
 		add(implCase{group: "positive", name: n + " == expect", text: vs.at(pv(n), "bundle"), now: vs.int(pv(n), "now"),
 			kind: "result", expect: surface(val(vs.at(pv(n), "expect")))})
 	}

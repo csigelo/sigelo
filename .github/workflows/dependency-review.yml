@@ -17,6 +17,7 @@ jobs:
       - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
         with:
           fail-on-severity: moderate
-          allow-licenses: 0BSD, Apache-2.0, BlueOak-1.0.0, BSD-2-Clause, BSD-3-Clause, EPL-2.0, ISC, MIT, MIT-0, MPL-2.0, Python-2.0, Unlicense, Zlib
-          # sigelo's own packages (AGPL-3.0-only from 0.1.22) when one app depends on another from npm
-          allow-dependencies-licenses: pkg:npm/sigelo-contact, pkg:npm/sigelo-agent, pkg:npm/sigelo-spend, pkg:npm/sigelo-mcp, pkg:npm/sigelo-recovery-kit, pkg:npm/sigelo-key-agent, pkg:npm/sigelo-transfer
+          allow-licenses: 0BSD, Apache-2.0, Apache-2.0 WITH LLVM-exception, BlueOak-1.0.0, BSD-2-Clause, BSD-3-Clause, BSL-1.0, EPL-2.0, ISC, MIT, MIT-0, MPL-2.0, Python-2.0, Unicode-3.0, Unlicense, Zlib
+          # sigelo's own packages (AGPL-3.0-only from 0.1.22) when one app depends on another from npm; the desktop's dbus crates
+          # declare "Apache-2.0/MIT", which the review cannot parse (both terms are allowed above)
+          allow-dependencies-licenses: pkg:npm/sigelo-contact, pkg:npm/sigelo-agent, pkg:npm/sigelo-spend, pkg:npm/sigelo-mcp, pkg:npm/sigelo-recovery-kit, pkg:npm/sigelo-key-agent, pkg:npm/sigelo-transfer, pkg:cargo/dbus, pkg:cargo/libdbus-sys

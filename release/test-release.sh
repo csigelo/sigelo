@@ -303,4 +303,20 @@ refuse 'mirror: --apps, not a clone' 'not a clone' env PATH="$T/bin:$PATH" FAKE_
 pass 'mirror: a release without an APK (dry run)' env PATH="$T/bin:$PATH" FAKE_RELEASE="$T/b" sh "$R/site/deploy/mirror-release.sh" v9.9.8 --dry-run
 fi
 
+# The built page's start smoked (apps/web/smoke; the apps repository): the scripts there, every workflow that runs
+# them, the merge and the release waiting on them, and the checklist asking for both runs before the tag.
+if [ -d "$src/apps/web" ]; then
+  : >"$T/out"
+  wf=$src/.github/workflows
+  for f in smoke.mjs ci.sh emulator.sh; do [ -f "$src/apps/web/smoke/$f" ] && ok "smoke: apps/web/smoke/$f" || no "smoke: apps/web/smoke/$f"; done
+  grep -q 'sh apps/web/smoke/ci.sh' "$wf/apps.yml" && grep -Eq '^    needs: \[.*web-smoke.*\]' "$wf/apps.yml" \
+    && ok 'smoke: apps.yml runs the web smoke, apps-required needs it' || no 'smoke: apps.yml runs the web smoke, apps-required needs it'
+  grep -q 'sh apps/web/smoke/emulator.sh builds/' "$wf/android.yml" && grep -q '^    needs: \[build, emulator\]' "$wf/android.yml" \
+    && ok 'smoke: android.yml runs the emulator smoke, apk needs it' || no 'smoke: android.yml runs the emulator smoke, apk needs it'
+  grep -q 'sh apps/web/smoke/ci.sh' "$wf/release-apps.yml" && grep -q '^    needs: \[check, compare, apk, web-smoke\]' "$wf/release-apps.yml" && grep -q 'uses: ./.github/workflows/android.yml' "$wf/release-apps.yml" \
+    && ok 'smoke: release-apps.yml attests and releases only after both smokes' || no 'smoke: release-apps.yml attests and releases only after both smokes'
+  grep -q 'web-smoke' "$src/release/RELEASE.md" && grep -q 'emulator smoke' "$src/release/RELEASE.md" && grep -q 'THIS commit' "$src/release/RELEASE.md" \
+    && ok 'smoke: RELEASE.md asks for both smokes of the commit before the tag' || no 'smoke: RELEASE.md asks for both smokes of the commit before the tag'
+fi
+
 [ "$bad" = 0 ] && echo "ALL PASS ($n checks)" || { echo "$bad FAILED ($n checks)"; exit 1; }

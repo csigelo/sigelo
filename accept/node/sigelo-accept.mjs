@@ -9,7 +9,7 @@ export const TTL_MS = 300_000;
 export const pending = new Map();   // nonce -> { c, exp }. In memory, one process: replace with your session store.
 
 export function challenge(did, ctx) {
-  if (typeof did !== 'string' || !/^did:sigelo:z[1-9A-HJ-NP-Za-km-z]{40,50}$/.test(did)) throw new Error('did: want did:sigelo:z… in full');
+  if (typeof did !== 'string' || !/^did:sigelo:z[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(did)) throw new Error('did: want did:sigelo:z… in full');
   const now = Date.now();
   for (const [n, p] of pending) if (p.exp <= now) pending.delete(n);
   const c = { v: 'sigelo/0', typ: 'challenge', did, ctx, nonce: multibase(randomBytes(16)) };

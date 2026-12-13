@@ -54,6 +54,22 @@ at the slot's severity: fatal for a genesis or rotation, per item for a binding.
 A point with a torsion component but not of small order is a valid key, as it is to the
 signature check.
 
+**The signature check, exactly** (vectors `ed25519_small_order_R_accepted`,
+`ed25519_mixed_order_R_accepted`, `ed25519_mixed_order_issuer_key_accepted`,
+`ed25519_s_plus_l_discarded`, `ed25519_R_y_ge_p_discarded`, `ed25519_R_x0_sign_bit_discarded`,
+`fatal_fork_one_signature_cofactored_only`). A 64-byte signature `R ‖ S` verifies under the 32-byte
+public key `A` over the message `M` (the §3 signing input) if and only if: `A` and `R` are canonical
+encodings of curve points (y < p; not x = 0 with the sign bit set); `A` is not of small order; `S`,
+read as a 256-bit little-endian integer, is less than ℓ; and the **cofactored** equation
+[8][S]B = [8]R + [8][k]A holds, with k = SHA-512(R ‖ A ‖ M) mod ℓ over the bytes as presented.
+`R` may be of small order or carry a torsion component. This is RFC 8032 §5.1.7 with the
+cofactored check it permits, plus the refusal of a small-order `A` (`@noble/ed25519` with
+`zip215: false`; `go/primitives.go` `ed25519Strict`). A verifier that checks the cofactorless
+equation (Go's `crypto/ed25519`, libsodium) or refuses a small-order `R` (libsodium) agrees on every
+signature an honest signer makes and disagrees on ones a signer can craft: two voluntary rotations
+at one node, one of them signed that way, are a fork to this rule and a single followed rotation to
+the other, so a port uses this rule, not its platform's default.
+
 **Length before decoding** (`fatal_genesis_key_too_long`, `attestation_sig_too_long`). Base58
 decoding is quadratic in the length, so a verifier MUST bound a multibase value before
 decoding it: a public key (`key`, `recovery_key`, an `ed25519-test` `addr`) is at most **64**
@@ -87,9 +103,14 @@ outside ±2^53−1. Implementations MUST reject any number whose value is not an
 that range. JCS number canonicalization is the largest source of cross-language interop
 failure; forbidding floats removes the class. Use strings (`"0.15"`) or scaled integers.
 Integers are serialized as plain decimal digits with no fraction, exponent, or leading
-zeros; `-0` is `0`. Implementations that see the raw text MAY additionally reject
-non-canonical integer spellings such as `1.0` or `1e2`; implementations working from parsed
-values cannot, and are not required to.
+zeros; `-0` is `0`. A verifier reads the text itself, as the duplicate-key rule below already
+requires, never a value a generic parser made of it: a number literal with a fraction or an
+exponent (`1.0`, `1e2`) is malformed where it sits even when its value is an integer — fatal in
+a rotation, per item in an attestation (vectors `raw_fatal_rotation_iat_fraction_zero`,
+`raw_fatal_rotation_iat_exponent`, `raw_attestation_good_and_iat_fraction_zero`,
+`raw_attestation_good_and_iat_exponent`). A verifier that parses with `JSON.parse` or
+`json.loads` first sees `1` and accepts what a conforming one rejects. The same rule covers the
+whole envelope (**Envelopes** below).
 
 **JCS, exactly.** Three points of RFC 8785 that a sorted `JSON.stringify` or
 `json.dumps(sort_keys=True)` does *not* give you, and that the vectors exercise:
@@ -107,7 +128,8 @@ values cannot, and are not required to.
 **Duplicate keys.** A signed object with the same key twice at any level has no canonical
 form. Parsers that keep the last value would silently sign different bytes than parsers
 that keep the first. Implementations MUST reject it. This means parsing with a
-duplicate-detecting hook, not the language default. A verifier reading bundle text treats a
+duplicate-detecting hook, not the language default — the same reading of the text that tells
+`1.0` from `1` (**No non-integer numbers** above). A verifier reading bundle text treats a
 duplicate key or `__proto__` (§3.1) anywhere in it as fatal, since the text has no single reading, but
 parses a forbidden number and leaves it to §9 step 2, so it sinks only the item that carries it.
 
@@ -125,11 +147,18 @@ the deep value sits — in `claims` too, where a malformed *value* would sink on
 because the limit is on the text, like a duplicate key. The error is reported at the bracket
 that opens level 513, an empty container included. A canonicalizer MUST refuse a value nested
 deeper than 512 (no conforming parser returns one; an object built in memory can be one, and
-then it is malformed like a float, per item where it sits). Rationale: a recursive parser has
+then it is malformed like a float, per item where it sits). **A signed body** nests at most
+**509** levels on its own: in a bundle it sits at level 4 (bundle, array, envelope, body), so
+509 is what fits in 512. Computing a signing input MUST refuse a deeper body (`nesting deeper
+than 509`; vector `attestation_body_depth_510_refused_at_sign`): a library never signs a body no
+bundle can carry, and a signature over one fails, per item where it sits (§9 step 2) — outside a
+bundle (a §5.2 answer, a §6.3 invoice) or built in memory. In bundle text the 512 bound reaches
+it first and is fatal, as above. Rationale: a recursive parser has
 a finite stack, and in Go exhausting it is a fatal runtime error that `recover()` cannot catch —
 a 1.6 MB document killed every process embedding the reference verifier, while an iterative
 parser answered. A bounded verifier must bound depth, and two verifiers that bound it at
-different places give two answers for the same bytes. 512 leaves a bundle's `claims` 507 levels.
+different places give two answers for the same bytes. 512 leaves a bundle's `claims` 507 levels
+inside it, the same 509 for the body.
 
 **Envelopes.** Signed objects travel as:
 
@@ -139,7 +168,8 @@ different places give two answers for the same bytes. 512 leaves a bundle's `cla
 
 Bindings carry `sig_id` and optionally `sig_addr` instead of `sig`. Rotations additionally
 carry `sig_next` (§7) and `next_genesis`. Nothing in the envelope outside `body` is signed, but the rules above
-apply to the whole envelope: a float anywhere in it makes the item malformed (§9 step 2), and
+apply to the whole envelope: a float, or a fraction or exponent in any number literal
+(**No non-integer numbers** above), anywhere in it makes the item malformed (§9 step 2), and
 so does a key outside its members (§3.1).
 
 ### 3.1 Fields, normatively
@@ -174,7 +204,9 @@ the same rule. `v` is `"sigelo/0"`; `iat`, `exp` are Unix seconds; `created` is 
 
 **Field types.** `iat` and `exp` are JSON integers in [0, 2^53−1], and `exp` > `iat` wherever
 both appear. Every other field in the table is a string, except `recovery` (string or `null`,
-§4), `claims` (free-form) and the bundle's own `genesis` and four arrays. A string anywhere in
+§4), `claims` (free-form) and the bundle's own `genesis` and four arrays. In an envelope,
+`sig_addr` is any JCS value; its form is the method's (a verifier with no routine for `method`
+reports `unsupported` whatever it holds, vector `binding_unknown_method_sig_addr_number`). A string anywhere in
 a signed object MUST be a sequence of Unicode scalar values: a lone surrogate (legal as a JSON
 `\u` escape) is malformed, since RFC 8785 requires I-JSON and an encoder that replaced it with
 U+FFFD would give two bodies one signing input. **Noncharacters** (`raw_fatal_noncharacter_in_claims_value`,
@@ -187,6 +219,10 @@ in memory (`noncharacter U+FFFF in string`), so a conforming library never signs
 conforming parser will read. The object key `__proto__` is malformed at any
 depth: a JavaScript parser that assigns it replaces the object's prototype instead of adding a key.
 A type failure is malformation like any other (§9 step 2), never an implementation error.
+The fields that name a DID (`iss`, `sub`, `id`, `next`, `did`, `admission_by`) are checked as strings
+and nothing more: one that is not a §12.1 DID is not malformed, it resolves to no genesis and fails
+where the algorithm looks it up (§9 steps 3, 5 and 6), so a rotation whose `id` is no DID is never
+a candidate and is not fatal.
 
 ---
 
@@ -387,9 +423,11 @@ is a method no implementation supports; it exists to exercise the `unsupported` 
 `method: "monero"`. `addr` is a **standard (base) address** `varint(prefix) ‖ B ‖ A ‖
 checksum` (prefix 18 mainnet, 24 stagenet, 53 testnet) or a **subaddress** `varint(prefix) ‖
 D ‖ C ‖ checksum` (prefix 42 mainnet, 36 stagenet, 63 testnet), in Monero base58. Integrated
-addresses are not accepted as `addr`: the hash below does not cover the prefix or the payment
-id, so the base address's signature verifies for every integrated spelling of it and a payment
-id nobody signed for would ride along. `sig_addr` is a Monero message signature over the
+addresses are not accepted as `addr` of a `proven` binding: the hash below does not cover the
+prefix or the payment id, so the base address's signature verifies for every integrated spelling
+of it and a payment id nobody signed for would ride along. `addr` is checked by the proof only: a
+binding without `sig_addr` is `unproven` whatever its `addr` spells (vector
+`binding_monero_integrated_addr_unproven`), and is never paid. `sig_addr` is a Monero message signature over the
 address's own two keys — `(B, A)` for a standard address, `(D, C)` for a subaddress:
 
 ```
@@ -549,7 +587,7 @@ Each DID in the chain is rotated from at most once. At a node:
 
 The chain is walked from the original genesis until step 4 ends it. Because every step
 consumes one rotation whose `id` is the current node and every `next` is new, the walk
-terminates in at most `len(rotations)` steps. Rotations that were valid but not chosen
+terminates in at most `len(rotations)` steps, and §9 step 2 caps that at 1024. Rotations that were valid but not chosen
 (a voluntary rotation superseded by a recovery) are simply not followed; the advice below on
 discounting attestations near a recovery is how a verifier accounts for them.
 
@@ -611,7 +649,9 @@ bundle. It is what makes an attestation from a world the verifier has never hear
 verifiable offline (§1.1). The array holds bare genesis documents, not a DID-keyed map:
 the verifier derives each DID by hashing, so there is no key/value pair that could
 disagree. A verifier MAY also know issuer genesis documents from elsewhere (its own, or a
-locally pinned set); the bundle's copies never override those. An attestation whose `iss`
+locally pinned set); the bundle's copies never override those. A pinned genesis counts only
+under the DID it hashes to: an API that takes the pinned set as a map ignores an entry whose
+name is not its genesis's DID. An attestation whose `iss`
 matches no presented and no known genesis is discarded in §9 step 4, not fatal to the bundle.
 
 ---
@@ -641,6 +681,12 @@ than reading a clock, so results are reproducible and testable.
    envelope, a non-integer number or lone surrogate included) discards that item and counts
    it in `rejected`, exactly as a bad signature would; the other items still verify. The presenter chose to
    include it, but an issuer wrote it; one world's bug must not sink its members' bundles.
+   **At most 1024 rotations** *(wire change of 2026-12-13)* (vectors `raw_fatal_rotations_1025`,
+   `raw_rotations_1024`): a bundle whose `rotations` holds more than 1024 entries is fatal,
+   `rotations: more than 1024`, checked right after the bundle's own shape, before any rotation is
+   read or any signature checked. Every rotation can cost two signature checks, and the count is
+   the presenter's choice: 8 000 rotations took a phone about 100 s to verify. Verification must be
+   bounded in work, not only in termination; 1024 is far more than any identity rotates.
 3. **Chain.** Apply §7.3 from the original genesis. Output: current DID, ordered chain of
    DIDs, governing recovery commitment, and the position in the chain of the DID the most recent
    chosen recovery rotation rotated into (0 if none). Reject on fork, on cycle, or any structural failure.
@@ -1021,7 +1067,7 @@ DID Core §8.3 and RFC 3552 §5, in order. [THREAT-MODEL.md](https://sigelo.io/r
 - **Deletion:** an intermediary or the presenter can drop items, a later rotation included; the verifier then sees a shorter chain. A verifier that has seen a longer chain for the same `chain[0]` keeps it and discounts attestations near a recovery ([THREAT-MODEL](https://sigelo.io/raw/THREAT-MODEL.md) §3.5).
 - **Modification:** a changed body fails its signature; a changed genesis changes its DID (§4).
 - **Man in the middle:** reduced to replay, deletion and modification above.
-- **Denial of service, amplification:** verification is local and bounded: multibase length before decoding (§2), nesting depth 512 (§3), at most `len(rotations)` walk steps (§7.3). No network request, so nothing to amplify.
+- **Denial of service, amplification:** verification is local and bounded: multibase length before decoding (§2), nesting depth 512 (§3), at most 1024 rotations per bundle (§9 step 2), so at most 1024 walk steps and 2048 rotation signature checks (§7.3). No network request, so nothing to amplify.
 - **Residual risks:** theft of the identity key is terminal with `recovery: null` (§4); a leaked recovery key is terminal, retired or not (§7.2); a thief signs until the recovery is presented; an incorrect verifier accepts what §9 rejects, which the vectors test (§12.8); Sybil identities, lying issuers and the operator behind the agent are not defended ([THREAT-MODEL](https://sigelo.io/raw/THREAT-MODEL.md) §3).
 - **Integrity protection and update authentication:** every element carries a detached Ed25519 signature over `"sigelo\n"` ‖ JCS (§3); update authentication is the Authorization table (§12, §7). The DID document is not signed: each resolver derives it from the verified bundle (§12.3).
 - **Unique assignment:** the DID is the SHA-256 of a genesis that carries a nonce (§4); two identities share a DID only through a SHA-256 collision.
@@ -1038,7 +1084,7 @@ DID Core §8.4 and RFC 6973 §5, in order.
 - **Stored data compromise:** a resolver stores nothing; the subject's secrets stay with the subject (§4).
 - **Unsolicited traffic:** not applicable, because the document has no `service`.
 - **Misattribution:** a DID is attributed only by the attestations a verifier chooses to trust (§1, §5).
-- **Correlation:** a DID is correlatable, since it carries reputation between worlds, and so is a shared `recovery` commitment; unlinkable presences need separate identities with separate recovery keys ([MONERO.md](https://sigelo.io/raw/MONERO.md) §2).
+- **Correlation:** a DID is correlatable, since it carries reputation between worlds, and so is a shared `recovery` commitment; unlinkable presences need separate identities with separate recovery keys ([MONERO.md](https://sigelo.io/raw/MONERO.md) §2). Every worker of one keeper, and of every keeper under the same root, carries the root's one commitment in its genesis, so anyone holding two of their bundles (a world, a counterparty, a relay) links the workers to each other without any attestation ([THREAT-MODEL](https://sigelo.io/raw/THREAT-MODEL.md) §3.10).
 - **Identification:** keys and signatures are not personal data; `claims` may be, and that is the issuer's charge ([THREAT-MODEL](https://sigelo.io/raw/THREAT-MODEL.md) §6).
 - **Secondary use:** a recipient can keep a presented bundle and show it to others; its signatures stay verifiable. The subject SHOULD present only the items a verifier needs.
 - **Disclosure:** bindings disclose payment addresses to the bundle's recipient; the view key is never disclosed automatically (§6.3).

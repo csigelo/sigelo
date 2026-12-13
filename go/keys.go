@@ -17,8 +17,8 @@
 // "tidied". Indices are decimal without leading zeros, capped at 2^53−1 as in ts (a JS safe
 // integer), so the two implementations accept exactly the same paths.
 //
-// S travels as Monero's 25 English words (electrum-words.cpp), decoded and encoded here as in
-// ts; S must be canonical, 0 < S < l, so the vault's spend key is S itself and a stock wallet
+// S travels as Monero's 25 words (electrum-words.cpp), in any of its twelve languages, decoded
+// and encoded here as in ts; S must be canonical, 0 < S < l, so the vault's spend key is S itself and a stock wallet
 // shows back the words it was given. The vault is the Owner's and is never loaded by a keeper.
 package sigelo
 
@@ -28,10 +28,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"hash/crc32"
 	"regexp"
 	"slices"
-	"strings"
 )
 
 // K is k(root, info) = HKDF-SHA256(ikm = root, salt = "", info), 32 bytes. An empty salt is
@@ -163,85 +161,24 @@ func walletOf(seed []byte, net string) (*Wallet, error) {
 
 // ---------------------------------------------------------------- Monero 25 words for S
 
-// Monero's Electrum-style mnemonic, English only (src/mnemonics/electrum-words.cpp, monero
-// d02c7c57), exactly as ts/src/keys.ts: each 4-byte little-endian chunk x gives w1 = x % n,
+// Monero's Electrum-style mnemonic (src/mnemonics/electrum-words.cpp, monero d02c7c57; unchanged at
+// 46d789f), exactly as ts/src/keys.ts: each 4-byte little-endian chunk x gives w1 = x % n,
 // w2 = (x/n + w1) % n, w3 = (x/n/n + w2) % n (bytes_to_words, :471-473); the 25th word repeats
-// word crc32(3-letter prefixes of the 24) % 24 (create_checksum_index, :192-209; IEEE CRC-32).
-// Decoding: x = w1 + n((n-w1+w2)%n) + n²((n-w2+w3)%n) (:323-324), which wallet2 computes in
-// uint32 and refuses unless x % n == w1 (:326) — exactly "x < 2^32", since 2^32 % 1626 = 490.
-const wordPrefix = 3
+// word crc32(the list's own prefixes of the 24, as UTF-8 bytes) % 24 (create_checksum_index,
+// :192-209; IEEE CRC-32). Decoding: x = w1 + n((n-w1+w2)%n) + n²((n-w2+w3)%n) (:323-324), which
+// wallet2 computes in uint32 and refuses unless x % n == w1 (:326) — exactly "x < 2^32", since
+// 2^32 % 1626 = 490. The twelve lists and the matching rules are in mnemonic.go.
 
-var wordByPrefix = func() map[string]int {
-	m := make(map[string]int, len(moneroWords))
-	for i, w := range moneroWords {
-		m[w[:wordPrefix]] = i
-	}
-	return m
-}()
+// EncodeMoneroWords is Monero's bytes_to_words for 32 bytes, in English. No canonicality check:
+// see MnemonicFromRoot. EncodeWords takes the language.
+func EncodeMoneroWords(b []byte) (string, error) { return EncodeWords(b, "en") }
 
-func checksumIndex(idx []int) int {
-	var p strings.Builder
-	for _, i := range idx {
-		p.WriteString(moneroWords[i][:wordPrefix])
-	}
-	return int(crc32.ChecksumIEEE([]byte(p.String())) % uint32(len(idx)))
-}
-
-// EncodeMoneroWords is Monero's bytes_to_words for 32 bytes. No canonicality check: see MnemonicFromRoot.
-func EncodeMoneroWords(b []byte) (string, error) {
-	if len(b) != 32 {
-		return "", fail("mnemonic: seed must be 32 bytes, got %d", len(b))
-	}
-	n := uint32(len(moneroWords))
-	idx := make([]int, 0, 25)
-	for i := 0; i < 32; i += 4 {
-		x := uint32(b[i]) | uint32(b[i+1])<<8 | uint32(b[i+2])<<16 | uint32(b[i+3])<<24
-		w1 := x % n
-		w2 := (x/n + w1) % n
-		idx = append(idx, int(w1), int(w2), int((x/n/n+w2)%n))
-	}
-	idx = append(idx, idx[checksumIndex(idx)])
-	words := make([]string, len(idx))
-	for i, j := range idx {
-		words[i] = moneroWords[j]
-	}
-	return strings.Join(words, " "), nil
-}
-
-// DecodeMoneroWords is Monero's words_to_bytes for 25 English words, checksum enforced. A word
-// is accepted whole or as exactly its 3-letter prefix, case-insensitively.
+// DecodeMoneroWords is Monero's words_to_bytes for 25 words in any of the twelve languages,
+// checksum enforced; words two languages decode are a *MnemonicAmbiguousError. A word is accepted
+// whole or as exactly its list's prefix, case-insensitively. DecodeWords takes a language hint.
 func DecodeMoneroWords(text string) ([32]byte, error) {
-	var out [32]byte
-	words := strings.Fields(strings.ToLower(text))
-	if len(words) != 25 {
-		return out, fail("mnemonic: expected 25 words, got %d", len(words))
-	}
-	idx := make([]int, 25)
-	for k, w := range words {
-		i, ok := -1, false
-		if len(w) >= wordPrefix {
-			i, ok = wordByPrefix[w[:wordPrefix]]
-		}
-		if !ok || (w != moneroWords[i] && w != moneroWords[i][:wordPrefix]) {
-			return out, fail("mnemonic: %q is not in the Monero English wordlist", w)
-		}
-		idx[k] = i
-	}
-	if idx[checksumIndex(idx[:24])] != idx[24] {
-		return out, fail("mnemonic: checksum mismatch (the 25th word)")
-	}
-	n := uint64(len(moneroWords))
-	for t := range 8 {
-		w1, w2, w3 := uint64(idx[3*t]), uint64(idx[3*t+1]), uint64(idx[3*t+2])
-		x := w1 + n*((n-w1+w2)%n) + n*n*((n-w2+w3)%n)
-		if x >= 1<<32 {
-			return out, fail("mnemonic: words %d-%d are not a Monero seed encoding (electrum-words.cpp:326)", 3*t+1, 3*t+3)
-		}
-		for j := range 4 {
-			out[4*t+j] = byte(x >> (8 * j))
-		}
-	}
-	return out, nil
+	S, _, err := DecodeWords(text, "")
+	return S, err
 }
 
 // checkCanonical: 0 < S < l. Past l a restored wallet shows sc_reduce32(S)'s words, another root.
@@ -256,24 +193,34 @@ func checkCanonical(S []byte, what string) error {
 	return nil
 }
 
-// MnemonicFromRoot is S's 25 words; a non-canonical S is refused.
-func MnemonicFromRoot(S []byte) (string, error) {
+// MnemonicFromRoot is S's 25 English words; a non-canonical S is refused.
+func MnemonicFromRoot(S []byte) (string, error) { return MnemonicFromRootLang(S, "en") }
+
+// MnemonicFromRootLang is S's 25 words in list lang ("" = English); a non-canonical S is refused.
+func MnemonicFromRootLang(S []byte, lang string) (string, error) {
 	if err := checkCanonical(S, "mnemonic"); err != nil {
 		return "", err
 	}
-	return EncodeMoneroWords(S)
+	return EncodeWords(S, lang)
 }
 
-// RootFromMnemonic is S from its 25 words: checksum enforced, canonical scalar required.
+// RootFromMnemonic is S from its 25 words in any language: checksum enforced, canonical scalar required.
 func RootFromMnemonic(words string) ([32]byte, error) {
-	S, err := DecodeMoneroWords(words)
+	S, _, err := RootAndLanguageFromMnemonic(words, "")
+	return S, err
+}
+
+// RootAndLanguageFromMnemonic is S and the words' language (lang "" = any; else that list only):
+// checksum enforced, canonical scalar required.
+func RootAndLanguageFromMnemonic(words, lang string) ([32]byte, string, error) {
+	S, l, err := DecodeWords(words, lang)
 	if err == nil {
 		err = checkCanonical(S[:], "mnemonic")
 	}
 	if err != nil {
-		return [32]byte{}, err
+		return [32]byte{}, "", err
 	}
-	return S, nil
+	return S, l, nil
 }
 
 // Identity is a derived sigelo identity: keygen's result in ts.

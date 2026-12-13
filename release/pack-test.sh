@@ -136,8 +136,8 @@ ok "npx sigelo-agent bundle"
 # 2a'. the contact verbs from the install: sigelo-agent loads sigelo-contact, its dependency, from it.
 #      Nothing here connects: contacts reads the local store, accept refuses the code before it does.
 set +e; out=$(npx sigelo-agent invite --help 2>&1); rc=$?; set -e
-[ $rc -eq 2 ] && printf '%s' "$out" | grep -q 'invite \[--name <n>\]' || fail "npx sigelo-agent invite --help (exit $rc): $out"
-ok "npx sigelo-agent invite --help: the contact verbs' usage, exit 2 (printed before sigelo-contact loads)"
+[ $rc -eq 0 ] && printf '%s' "$out" | grep -q 'invite \[--name <n>\]' || fail "npx sigelo-agent invite --help (exit $rc): $out"
+ok "npx sigelo-agent invite --help: the contact verbs' usage, exit 0 (printed before sigelo-contact loads; cli.ts: --help after a verb)"
 out=$(npx sigelo-agent contacts 2>&1) || fail "npx sigelo-agent contacts: $out"
 printf '%s' "$out" | grep -q '"contacts": \[\]' || fail "npx sigelo-agent contacts: $out"
 set +e; out=$(npx sigelo-agent accept sgl1x 2>&1); rc=$?; set -e
@@ -151,7 +151,7 @@ retry npm install -g --prefix "$work/prefix" --no-audit --no-fund --silent $gl "
 	> "$work/global.log" 2>&1 || { cat "$work/global.log" >&2; fail "npm install -g --prefix of sigelo-agent"; }
 g=$work/prefix/bin/sigelo-agent; [ -e "$g" ] || g=$work/prefix/sigelo-agent.cmd   # Windows puts the shims in the prefix
 set +e; out=$("$g" invite --help 2>&1); rc=$?; set -e
-[ $rc -eq 2 ] && printf '%s' "$out" | grep -q 'invite \[--name <n>\]' || fail "global sigelo-agent invite --help (exit $rc): $out"
+[ $rc -eq 0 ] && printf '%s' "$out" | grep -q 'invite \[--name <n>\]' || fail "global sigelo-agent invite --help (exit $rc): $out"
 set +e; out=$("$g" accept sgl1x 2>&1); rc=$?; set -e
 [ $rc -eq 1 ] && printf '%s' "$out" | grep -q 'code_length' || fail "global sigelo-agent accept sgl1x (exit $rc): $out"
 ok "npm install -g --prefix: sigelo-agent invite --help prints the usage, accept sgl1x → code_length"

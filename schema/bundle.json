@@ -26,6 +26,8 @@
     },
     "rotations": {
       "type": "array",
+      "maxItems": 1024,
+      "description": "At most 1024 (SPEC §9 step 2, wire change of 2026-12-13): more is fatal, `rotations: more than 1024`.",
       "items": {
         "$ref": "rotation-envelope.json"
       }

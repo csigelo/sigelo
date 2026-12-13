@@ -11,6 +11,7 @@
 package sigelo
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -20,6 +21,9 @@ import (
 
 // Version is the wire version every signed body carries in `v`.
 const Version = "sigelo/0"
+
+// MaxRotations is SPEC §9 step 2's bound on a bundle's rotations (wire change of 2026-12-13).
+const MaxRotations = 1024
 
 var (
 	prefix         = []byte("sigelo\n") // domain separation (SPEC §3, THREAT-MODEL §2.5c)
@@ -54,9 +58,10 @@ func fail(format string, a ...any) error { return SigeloError(fmt.Sprintf(format
 
 // ---------------------------------------------------------------- primitives
 
-// SigningInput is "sigelo\n" || JCS(body), the bytes every sigelo signature covers (SPEC §3).
+// SigningInput is "sigelo\n" || JCS(body), the bytes every sigelo signature covers (SPEC §3). A
+// body nested deeper than MaxBodyDepth (509) has none, and a signature over one fails.
 func SigningInput(body any) ([]byte, error) {
-	j, err := Canonicalize(body)
+	j, err := canonicalize(body, MaxBodyDepth)
 	return append(slices.Clone(prefix), j...), err
 }
 
@@ -109,27 +114,26 @@ func Structure(body any, slot string) error {
 	}
 	// §3.1: no other top-level keys. An unknown field is data nobody agreed to sign over, and
 	// the next implementation may treat it as meaningful; there is no safe way to ignore it.
-	for _, m := range b {
-		if !slices.Contains(required[slot], m.Key) && !slices.Contains(optional[slot], m.Key) {
-			return fail("%s: unknown field %s", slot, stringify(m.Key))
-		}
+	// Reasons name keys in JCS order (UTF-16 units), so go/ and ts (which lists "0" first) agree.
+	if k, bad := firstUnknown(b, append(slices.Clone(required[slot]), optional[slot]...)); bad {
+		return fail("%s: unknown field %s", slot, stringify(k))
 	}
 	get := func(k string) any { v, _ := b.Get(k); return v }
 	if get("v") != Version {
-		return fail("%s: unknown v %s", slot, stringify(get("v")))
+		return fail("%s: unknown v %s", slot, canon(get("v")))
 	}
 	if get("typ") != slot {
-		return fail("%s: typ is %s", slot, stringify(get("typ")))
+		return fail("%s: typ is %s", slot, canon(get("typ")))
 	}
 	for _, m := range b {
-		if n, isInt := m.Value.(int64); (m.Key == "iat" || m.Key == "exp") && !(isInt && n >= 0) {
+		if n, isInt := integer(m.Value); (m.Key == "iat" || m.Key == "exp") && !(isInt && n >= 0) {
 			return fail("%s: %s is not a non-negative integer", slot, m.Key)
 		}
 		if _, isStr := m.Value.(string); !slices.Contains(notString, m.Key) && !isStr {
 			return fail("%s: %s is not a string", slot, m.Key)
 		}
 	}
-	if exp, ok := b.Get("exp"); ok && !(exp.(int64) > get("iat").(int64)) {
+	if exp, ok := b.Get("exp"); ok && !(intval(integer(exp)) > intval(integer(get("iat")))) {
 		return fail("%s: exp is not after iat", slot)
 	}
 	// §2: a nonce is z + base58btc, at most 64 characters — except §5.2's, the world's to choose.
@@ -192,6 +196,21 @@ func Structure(body any, slot string) error {
 	return nil
 }
 
+// integer reads a JSON integer: int64 as Parse returns it, or int as a Go caller builds it
+// (Canonicalize accepts both, so Structure must too).
+func integer(v any) (int64, bool) {
+	switch n := v.(type) {
+	case int64:
+		return n, true
+	case int:
+		return int64(n), true
+	}
+	return 0, false
+}
+
+// intval is integer's value where Structure has already checked the field is one.
+func intval(n int64, _ bool) int64 { return n }
+
 // ---------------------------------------------------------------- §7.3 chain
 
 type rotation struct {
@@ -202,7 +221,11 @@ type rotation struct {
 }
 
 func (r rotation) str(k string) string { s, _ := r.body.Get(k); return s.(string) }
-func (r rotation) iat() int64          { n, _ := r.body.Get("iat"); return n.(int64) }
+func (r rotation) iat() int64          { n, _ := r.body.Get("iat"); return intval(integer(n)) }
+
+// byIat orders rotations by iat. cmp.Compare, never a subtraction: iat is an int64 up to 2^53−1,
+// and int(a−b) wraps on a 32-bit build, which then picks the wrong recovery head.
+func byIat(a, b rotation) int { return cmp.Compare(a.iat(), b.iat()) }
 
 // resolveChain walks the chain from the original genesis (SPEC §7.3). It returns the ordered
 // DIDs and the governing recovery commitment (§7.2: the one in the most recent
@@ -214,18 +237,22 @@ func resolveChain(g0 Object, rotations []rotation) ([]string, any, int, error) {
 	chain := []string{cur}
 	recovered := 0
 	genesisOf := map[string]Object{cur: g0}
+	// Rotations by id, and the chain as a set: a scan of every rotation at every node made a long
+	// chain quadratic (8 000 rotations: 28 s), with the outcome unchanged (§12.6: bounded).
+	at, seen := map[string][]rotation{}, map[string]bool{cur: true}
 	for _, r := range rotations {
 		genesisOf[did(r.nextGenesis)] = r.nextGenesis
+		at[r.str("id")] = append(at[r.str("id")], r)
 	}
 	commitment, _ := g0.Get("recovery")
 	for {
 		var recovery, voluntary []rotation
-		for _, r := range rotations {
+		for _, r := range at[cur] {
 			// 1. §7: the NEXT key countersigns every rotation (sig_next), so no chain can enter a
 			// DID whose holder did not sign the entry: a genesis that copies a victim's public
 			// commitment cannot rotate into the victim's DID and inherit its attestations.
 			nkey, _ := r.nextGenesis.Get("key")
-			if r.str("id") != cur || !VerifySig(nkey, r.body, r.sigNext) {
+			if !VerifySig(nkey, r.body, r.sigNext) {
 				continue
 			}
 			ngRecovery, _ := r.nextGenesis.Get("recovery")
@@ -248,7 +275,7 @@ func resolveChain(g0 Object, rotations []rotation) ([]string, any, int, error) {
 			// may be newer and perfectly valid — which is exactly the point: a thief can produce
 			// a valid voluntary rotation, and only the operator's offline key can produce this
 			// one. Ordering by timestamp would hand the identity to whoever signed last.
-			top := slices.MaxFunc(recovery, func(a, b rotation) int { return int(a.iat() - b.iat()) }).iat()
+			top := slices.MaxFunc(recovery, byIat).iat()
 			ties := slices.DeleteFunc(slices.Clone(recovery), func(r rotation) bool { return r.iat() != top })
 			if len(ties) > 1 { // operator error: the operator controls both, no rule picks one
 				return nil, nil, 0, fail("chain: recovery tie at %s (two valid recovery rotations share iat %d)", cur, top)
@@ -264,11 +291,11 @@ func resolveChain(g0 Object, rotations []rotation) ([]string, any, int, error) {
 		}
 		// 5: a `next` already in the chain is a cycle. Only a key holder can produce one, it has
 		// no legitimate meaning, and following it would hang the verifier — reject, never loop.
-		if slices.Contains(chain, chosen.str("next")) {
+		if seen[chosen.str("next")] {
 			return nil, nil, 0, fail("chain: cycle back to %s", chosen.str("next"))
 		}
 		cur = chosen.str("next")
-		chain = append(chain, cur)
+		chain, seen[cur] = append(chain, cur), true
 		if chosen.str("reason") == "recovery" {
 			recovered = len(chain) - 1
 		}
@@ -324,14 +351,28 @@ func malformed(items []any, slot, sigField string) map[int]bool {
 
 func isString(v any) bool { _, ok := v.(string); return ok }
 
+func inChain(pos map[string]int, d string) bool { _, ok := pos[d]; return ok }
+
 // envelope is §3.1's rule for the members around a body: exactly the defined ones.
 func envelope(env Object, slot string) error {
-	for _, m := range env {
-		if !slices.Contains(envelopeKeys[slot], m.Key) {
-			return fail("%s: unknown envelope field %s", slot, stringify(m.Key))
-		}
+	if k, bad := firstUnknown(env, envelopeKeys[slot]); bad {
+		return fail("%s: unknown envelope field %s", slot, stringify(k))
 	}
 	return nil
+}
+
+// firstUnknown is the first key of o outside known, in JCS order (UTF-16 code units).
+func firstUnknown(o Object, known []string) (string, bool) {
+	var bad []string
+	for _, m := range o {
+		if !slices.Contains(known, m.Key) {
+			bad = append(bad, m.Key)
+		}
+	}
+	if len(bad) == 0 {
+		return "", false
+	}
+	return slices.MinFunc(bad, func(p, q string) int { return slices.Compare(units(p), units(q)) }), true
 }
 
 // Verify is SPEC §9. It returns the §9.1 result, or a SigeloError on a structural failure in
@@ -350,6 +391,11 @@ func Verify(bundle any, now int64, knownIssuers map[string]Object) (*Result, err
 	// 2. Structure
 	if err := Structure(bundle, "bundle"); err != nil {
 		return nil, err
+	}
+	// §9 step 2: at most 1024 rotations, before any is read. Each can cost two signature checks and
+	// the presenter picks the count: 8 000 took a phone about 100 s. Bounded work, not just termination.
+	if len(field(b, "rotations").([]any)) > MaxRotations {
+		return nil, fail("rotations: more than %d", MaxRotations)
 	}
 	var rotations []rotation
 	for _, r := range field(b, "rotations").([]any) {
@@ -402,9 +448,13 @@ func Verify(bundle any, now int64, knownIssuers map[string]Object) (*Result, err
 	}
 	// 4. Issuers — derived by hashing, so no key/value pair can disagree (SPEC §8). A locally
 	// known genesis wins over the presented copy; honest copies are identical anyway.
+	// The caller's map is keyed too, so an entry counts only under its own DID: a name that is not
+	// the hash of its genesis would bring back the key/value pair §8 removes.
 	issuers := map[string]Object{}
 	for k, g := range knownIssuers {
-		issuers[k] = g
+		if d, err := DID(g); err == nil && d == k {
+			issuers[k] = g
+		}
 	}
 	for _, g := range field(b, "issuers").([]any) {
 		if _, known := issuers[did(g)]; !known {
@@ -415,8 +465,12 @@ func Verify(bundle any, now int64, knownIssuers map[string]Object) (*Result, err
 	if s, ok := recovery.(string); ok {
 		res.Recovery = &s
 	}
+	pos := map[string]int{} // membership by lookup, not a scan per item
+	for i, d := range chain {
+		pos[d] = i
+	}
 	inWindow := func(body Object) bool {
-		return field(body, "iat").(int64) <= now && now < field(body, "exp").(int64)
+		return intval(integer(field(body, "iat"))) <= now && now < intval(integer(field(body, "exp")))
 	}
 	// 5. Attestations — discarded individually; one bad attestation does not sink a bundle.
 	for i, a := range attestations {
@@ -427,7 +481,7 @@ func Verify(bundle any, now int64, knownIssuers map[string]Object) (*Result, err
 		body := field(a.(Object), "body").(Object)
 		iss, known := issuers[field(body, "iss").(string)]
 		if !known || !VerifySig(field(iss, "key"), body, field(a.(Object), "sig")) ||
-			!inWindow(body) || !slices.Contains(chain, field(body, "sub").(string)) {
+			!inWindow(body) || !inChain(pos, field(body, "sub").(string)) {
 			res.Rejected.Attestations++
 			continue
 		}
@@ -444,7 +498,7 @@ func Verify(bundle any, now int64, knownIssuers map[string]Object) (*Result, err
 		body := field(env, "body").(Object)
 		id := field(body, "id").(string)
 		g, known := genesisOf[id]
-		if !known || !slices.Contains(chain, id) || !VerifySig(field(g, "key"), body, field(env, "sig_id")) || !inWindow(body) {
+		if !known || !inChain(pos, id) || !VerifySig(field(g, "key"), body, field(env, "sig_id")) || !inWindow(body) {
 			res.Rejected.Bindings++
 			continue
 		}
@@ -470,7 +524,7 @@ func Verify(bundle any, now int64, knownIssuers map[string]Object) (*Result, err
 		// payable. The rule is positional in the chain, never by `iat`: the thief chooses `iat`.
 		// A voluntary rotation implies no theft, so DIDs after the last recovery keep their bindings.
 		network := ""
-		if slices.Index(chain, id) < recovered {
+		if pos[id] < recovered {
 			proof = "superseded"
 		} else if proof == "proven" && field(body, "method") == "monero" {
 			a, _ := DecodeAddress(field(body, "addr").(string)) // decoded once already by the proof

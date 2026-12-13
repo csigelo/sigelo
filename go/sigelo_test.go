@@ -15,6 +15,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -367,6 +368,63 @@ func TestEd25519Strict(t *testing.T) {
 	nonCanon := append([]byte{0xee}, bytes.Repeat([]byte{0xff}, 30)...) // y = 2^255 - 18 ≡ 1 (mod p): the identity, spelled long
 	nonCanon = append(nonCanon, 0x7f)
 	check("go ed25519: a non-canonical key encoding is refused", !ed25519Strict(nonCanon, []byte("x"), forged))
+	// SPEC §2's rule is cofactored: these parity signatures verify under it and NOT under
+	// crypto/ed25519 (cofactorless), which is why a port must not use its platform's default.
+	cases := obj(d, "negative", "parity", "cases")
+	split := func(name string, key, body, sig any) {
+		pub, _ := decodeKey(key)
+		raw, _ := unmb(sig, maxSigChars)
+		in, _ := SigningInput(body)
+		check("go ed25519: "+name+": strict accepts, crypto/ed25519 refuses", ed25519Strict(pub, in, raw) && !ed25519.Verify(pub, in, raw))
+	}
+	for _, n := range []string{"ed25519_small_order_R_accepted", "ed25519_mixed_order_R_accepted", "ed25519_mixed_order_issuer_key_accepted"} {
+		b := obj(cases, n, "bundle")
+		a := at(b, "attestations").([]any)[0]
+		split(n, at(at(b, "issuers").([]any)[0], "key"), at(a, "body"), at(a, "sig"))
+	}
+	f := at(obj(cases, "fatal_fork_one_signature_cofactored_only", "bundle"), "rotations").([]any)[1]
+	split("fatal_fork_one_signature_cofactored_only (the second rotation)", at(P, "genesis", "doc", "key"), at(f, "body"), at(f, "sig"))
+}
+
+// TestKnownIssuers: a pinned genesis counts only under the DID it hashes to (§8), as in ts.
+func TestKnownIssuers(t *testing.T) {
+	d := load(t, "../test-vectors.json")
+	P := obj(d, "vectors")
+	a := obj(P, "attestation")
+	bundle := Object{{"v", Version}, {"typ", "bundle"}, {"genesis", obj(P, "genesis", "doc")}, {"rotations", []any{}},
+		{"bindings", []any{}}, {"attestations", []any{Object{{"body", at(a, "body")}, {"sig", at(a, "sig")}}}}, {"issuers", []any{}}}
+	now := at(d, "now").(int64)
+	world, member := obj(P, "world_genesis", "doc"), obj(P, "member_genesis", "doc")
+	r, err := Verify(bundle, now, map[string]Object{did(world): world})
+	check("go known issuers: pinned under its own DID verifies", err == nil && len(r.Attestations) == 1)
+	r, err = Verify(bundle, now, map[string]Object{did(world): member, did(member): world})
+	check("go known issuers: pinned under another DID is ignored", err == nil && len(r.Attestations) == 0 && r.Rejected.Attestations == 1)
+	// A pinned value that is no genesis (a nil Object, an empty one) named by an attestation: discarded, never a
+	// panic (ts threw a TypeError for null; Go's map type allows only these two).
+	for _, bad := range []Object{nil, {}} {
+		d := did(bad)
+		var body Object
+		for _, m := range at(a, "body").(Object) {
+			if m.Key == "iss" {
+				m.Value = d
+			}
+			body = append(body, m)
+		}
+		b := slices.Clone(bundle)
+		b[5] = Member{"attestations", []any{Object{{"body", body}, {"sig", at(a, "sig")}}}}
+		var r *Result
+		var err error
+		func() {
+			defer func() {
+				if p := recover(); p != nil {
+					err = fmt.Errorf("panic: %v", p)
+				}
+			}()
+			r, err = Verify(b, now, map[string]Object{d: bad})
+		}()
+		check(fmt.Sprintf("go known issuers: a pinned non-genesis (%#v) named by an attestation is discarded (%v)", bad, err),
+			err == nil && r != nil && len(r.Attestations) == 0 && r.Rejected.Attestations == 1)
+	}
 }
 
 // Test1f916 is the cross-implementation check on the 1f916 adapter (it replaces the old
@@ -407,4 +465,68 @@ func Test1f916(t *testing.T) {
 	tampered := obj(bundle).With("attestations", []any{env.With("sig", flip)})
 	c := mustVerify(t, tampered, now)
 	check("go 1f916: ACCEPTED, and rejected when one signature character is flipped", len(c.Attestations) == 0 && c.Rejected.Attestations == 1)
+}
+
+// go byIat: two recovery rotations at one node with iat 0 and 2^32 (and 2^31+1). A subtraction
+// cast to int wraps on 32-bit builds and calls them equal; the order must hold on every GOARCH.
+func TestByIat(t *testing.T) {
+	r := func(iat int64) rotation { return rotation{body: Object{{Key: "iat", Value: iat}}} }
+	for _, c := range [][2]int64{{0, 1 << 32}, {0, 1<<31 + 1}, {0, 1<<53 - 1}} {
+		lo, hi := r(c[0]), r(c[1])
+		check(fmt.Sprintf("go byIat orders iat %d < %d", c[0], c[1]), byIat(lo, hi) < 0 && byIat(hi, lo) > 0 && byIat(hi, hi) == 0)
+		check(fmt.Sprintf("go recovery head between iat %d and %d is the later", c[0], c[1]),
+			slices.MaxFunc([]rotation{lo, hi}, byIat).iat() == c[1] && slices.MaxFunc([]rotation{hi, lo}, byIat).iat() == c[1])
+	}
+}
+
+// go unexpected token: the same text as ts/src/jcs.ts. A BOM, a control character and an astral
+// character by code point; printable ASCII quoted.
+func TestUnexpectedToken(t *testing.T) {
+	for _, c := range []struct{ text, want string }{
+		{"\xef\xbb\xbf{}", `unexpected token U+FEFF at offset 0`},
+		{"[1,\x01]", `unexpected token U+0001 at offset 3`},
+		{"[\U0001F600]", `unexpected token U+1F600 at offset 1`},
+		{"[x]", `unexpected token "x" at offset 1`},
+		// invalid UTF-8 anywhere is the whole document, before any syntax error, as ts parseBytes
+		// (fuzz/: outside a string this was "unexpected token byte 0xff", or an earlier syntax error)
+		{"[1]\xff", `invalid UTF-8 in document`},
+		{"[1 \xff]", `invalid UTF-8 in document`},
+		{"[\"\xff\"]", `invalid UTF-8 in document`},
+		{"[x, \"\xed\xa0\x80\"]", `invalid UTF-8 in document`},
+		// a bad escape names the whole character after the backslash, or <end>
+		{"[\"\\\u00e9\"]", "bad escape \\\u00e9 at offset 3"},
+		{"[\"\\\U0001F600\"]", "bad escape \\\U0001F600 at offset 3"},
+		{"[\"\\", `bad escape \<end> at offset 3`},
+		{"[\"\\\x00\"]", "bad escape \\\x00 at offset 3"},
+	} {
+		_, err := Parse([]byte(c.text))
+		check(fmt.Sprintf("go %q: %s", c.text, c.want), err != nil && err.Error() == c.want)
+	}
+}
+
+// go Structure takes int as Canonicalize does: a body a Go caller builds with int iat/exp is
+// read like the same body parsed (int64), in Structure and through Verify.
+func TestStructureInt(t *testing.T) {
+	d := load(t, "../test-vectors.json")
+	toInt := func(o Object) Object {
+		c := slices.Clone(o)
+		for i, m := range c {
+			if n, isInt := m.Value.(int64); isInt {
+				c[i].Value = int(n)
+			}
+		}
+		return c
+	}
+	body := toInt(obj(d, "vectors", "attestation", "body"))
+	check("go Structure: an attestation with int iat/exp is well-formed", Structure(body, "attestation") == nil)
+	rejects("go Structure: int exp == iat is refused", Structure(body.With("exp", intval(integer(at(body, "iat")))), "attestation"), "exp is not after iat")
+	rejects("go Structure: int iat -1 is refused", Structure(body.With("iat", -1), "attestation"), "iat is not a non-negative integer")
+	v := at(d, "vectors", "bundle") // every iat below 2^31: an int on every GOARCH
+	b := obj(v, "bundle")
+	rs := []any{}
+	for _, r := range at(b, "rotations").([]any) {
+		rs = append(rs, obj(r).With("body", toInt(obj(r, "body"))))
+	}
+	r := mustVerify(t, b.With("rotations", rs), at(v, "now").(int64))
+	check("go Verify: rotations with int iat give the bundle vector's head", r.DID == at(v, "expect", "did") && len(r.Chain) == 4)
 }

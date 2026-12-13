@@ -17,6 +17,12 @@ process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
 let fails = 0;
 const ok = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'} ${m}`); if (!c) fails++; };
 
+// SPEC §12.1: a DID is z + 32 to 44 base58 digits; the drop-in's and the pass door's DID checks follow the ABNF.
+{ const { challenge: ch } = await import('./node/sigelo-accept.mjs'), { isDid } = await import('./pass/clearance.mjs');
+  const d = (n) => 'did:sigelo:z' + '2'.repeat(n), takes = (n) => { try { ch(d(n), 'x'); return true; } catch { return false; } };
+  ok(takes(32) && takes(44) && !takes(31) && !takes(45), 'node drop-in: a DID of 32 and 44 digits is taken, 31 and 45 refused (§12.1 ABNF)');
+  ok(isDid(d(32)) && isDid(d(44)) && !isDid(d(31)) && !isDid(d(45)), 'pass door: isDid follows the §12.1 ABNF (32 to 44 digits)'); }
+
 // Agents: A and B fresh, R rotated once (its current DID is not its first), all through the CLI.
 const agent = (name) => {
   const env = { ...process.env, SIGELO_IDENTITY: join(tmp, `${name}.local.json`) };
@@ -35,6 +41,9 @@ const S = { old: did(s0.genesis), bundle: { v: 'sigelo/0', typ: 'bundle', genesi
 const get = async (base, d) => { const r = await fetch(`${base}/sigelo/challenge?did=${encodeURIComponent(d)}`); return r.ok ? r.json() : null; };
 const post = async (base, body) => { const r = await fetch(`${base}/sigelo/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {} return { status: r.status, did: j?.did, text: t.trim() }; };
+const postRaw = async (base, text) => { const r = await fetch(`${base}/sigelo/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: text });
+  const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {} return { status: r.status, did: j?.did, text: t.trim() }; };
+const splice1 = (text, from, to) => { if (text.split(from).length !== 2) throw new Error(`splice point ${from} not unique`); return text.replace(from, to); };
 const accepted = (r, d) => r.status === 200 && r.did === d;
 const why = (r) => ` (${r.status} ${r.text.slice(0, 90)})`;
 const flip = (sig) => sig.slice(0, -2) + (sig.at(-2) === 'A' ? 'B' : 'A') + sig.at(-1);
@@ -61,6 +70,17 @@ for (const arg of process.argv.slice(2)) {
   ok(!accepted(r = await post(base, { challenge: forged, did: A.did, sig: A.sign(forged), bundle: A.bundle() }), A.did), `${name}: a challenge it never issued → rejected` + why(r));
   c = await get(base, A.did);
   ok(!accepted(r = await post(base, { challenge: c, did: B.did, sig: B.sign({ ...c, did: B.did }), bundle: B.bundle() }), B.did), `${name}: B answering a challenge issued to A → rejected` + why(r));
+  // SPEC §3: the login reads the request TEXT. A lenient parser keeps the last duplicate key and reads 1.0 as 1, and lets in what a strict verifier refuses.
+  c = await get(base, A.did);
+  const dupText = splice1(JSON.stringify({ challenge: c, did: A.did, sig: A.sign(c), bundle: A.bundle() }), '"bundle":{"v":"sigelo/0"', '"bundle":{"v":"sigelo/1","v":"sigelo/0"');
+  ok(!accepted(r = await postRaw(base, dupText), A.did), `${name}: a duplicate key in the bundle text → rejected` + why(r));
+  c = await get(base, R.did);
+  const rb = R.bundle(), iat = `"iat":${rb.rotations[0].body.iat}`;
+  const fracText = splice1(JSON.stringify({ challenge: c, did: R.did, sig: R.sign(c), bundle: rb }), iat, `${iat}.0`);
+  ok(!accepted(r = await postRaw(base, fracText), R.did), `${name}: a rotation iat spelled ${rb.rotations[0].body.iat}.0 → rejected` + why(r));
+  c = await get(base, A.did);
+  ok(!accepted(r = await postRaw(base, JSON.stringify({ challenge: c, did: A.did, sig: A.sign(c), bundle: A.bundle() }).replace('{"challenge"', '{"did":"x","challenge"')), A.did),
+    `${name}: a duplicate key in the request body → rejected` + why(r));
 }
 
 // The README shows the Express and Flask examples verbatim (the Go one is linked).

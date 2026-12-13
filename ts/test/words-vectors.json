@@ -1,0 +1,900 @@
+{
+ "about": "design/words-l10n.md (b), slice W1: the twelve Monero lists (monero 46d789f src/mnemonics/*.h), sigelo's FOLD table, encodings of four roots in every language, decoding cases (input forms, refusals, a seed valid in English and in French) and a recorded monero-wallet-rpc v0.18.5.0 run (create_wallet in each language, restore_deterministic_wallet of two roots in each). ts/src/test.ts and go/keys_test.go check every entry, byte for byte; never use a seed here for funds.",
+ "monero_commit": "46d789f84b6ccc366573a6200c54ccf704914397",
+ "lists": {
+  "zh": {
+   "name": "简体中文 (中国)",
+   "english": "Chinese (simplified)",
+   "prefix": 1,
+   "size": 1626,
+   "sha256": "d0b846b2036f55182892d98c2410996c399ed3aee5be2d6cbfaf594e599dd522"
+  },
+  "en": {
+   "name": "English",
+   "english": "English",
+   "prefix": 3,
+   "size": 1626,
+   "sha256": "eaa6bce7dd92f4d6dd74f224264e0ef4ad21095d68ec77616b26ceb599baf4f7"
+  },
+  "nl": {
+   "name": "Nederlands",
+   "english": "Dutch",
+   "prefix": 4,
+   "size": 1626,
+   "sha256": "9b2005b2c4d95360361949c7f5b43ef6a021d3ce31f01f6101a24d93540e790a"
+  },
+  "fr": {
+   "name": "Français",
+   "english": "French",
+   "prefix": 4,
+   "size": 1626,
+   "sha256": "b17376bb1341cc32b8a7088d23c0dba3b25743c167f4e4f3d8062946ffd93e87"
+  },
+  "es": {
+   "name": "Español",
+   "english": "Spanish",
+   "prefix": 4,
+   "size": 1626,
+   "sha256": "05da8a20ae4a5af8fc1bd02d20d1282cf72ce1a6c98b9be60b1eff4c79d424fb"
+  },
+  "de": {
+   "name": "Deutsch",
+   "english": "German",
+   "prefix": 4,
+   "size": 1626,
+   "sha256": "e1e6653cf418e0a392a5cd34160a8cdacb5dfce8edbac0e124fba8d7daff1f69"
+  },
+  "it": {
+   "name": "Italiano",
+   "english": "Italian",
+   "prefix": 4,
+   "size": 1626,
+   "sha256": "aea041cbb43e8e3b817b48b64001df3e28949002d99c920a8a46231319bcc121"
+  },
+  "pt": {
+   "name": "Português",
+   "english": "Portuguese",
+   "prefix": 4,
+   "size": 1626,
+   "sha256": "9099aaa5470c568ca91f0040222760af55720ddc3f3a6f9e1736d4c2dd9247da"
+  },
+  "ja": {
+   "name": "日本語",
+   "english": "Japanese",
+   "prefix": 3,
+   "size": 1626,
+   "sha256": "0e879f11f3806e6b25738598cfec6f372364af7fb8c59b4874d7a406f6b0fee7"
+  },
+  "ru": {
+   "name": "Русский",
+   "english": "Russian",
+   "prefix": 4,
+   "size": 1626,
+   "sha256": "fd225689dda9d342acae6bd58ecbdba3274ded07d89936ce979a95f6d60c64ea"
+  },
+  "eo": {
+   "name": "Esperanto",
+   "english": "Esperanto",
+   "prefix": 4,
+   "size": 1626,
+   "sha256": "aa53b9b2af6586e8df69bcf04b17af4f06cac9e7ad20420d45b265f9aa18b32d"
+  },
+  "jbo": {
+   "name": "Lojban",
+   "english": "Lojban",
+   "prefix": 4,
+   "size": 1626,
+   "sha256": "19c3f71b26c808bbe9ed7ab944ac1c8b1f11307f96d27d01874c093520c972f9"
+  }
+ },
+ "fold_sha256": "3561aec7e615573245e1805a161b7f266336e8ef43d56d2e86c85f5d6f1d8e4a",
+ "encode": [
+  {
+   "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+   "lang": "zh",
+   "words": "攻 籍 殖 对 善 把 苏 更 信 驻 宝 截 场 牛 杜 移 史 残 糊 零 医 泵 击 右 对"
+  },
+  {
+   "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+   "lang": "en",
+   "words": "loyal yacht obliged afoot lofty army frown demonstrate drinks rowboat rejoices rumble different nearby uttered jittery epoxy repent woken odds lesson suture hedgehog hire lesson"
+  },
+  {
+   "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+   "lang": "nl",
+   "words": "loom zinnelijk omdijken afzijdig lipbloem barracuda geiser dopeling eidooier rukwind rijtaak saboteer durven naseizoen waffel kneedbaar faam rits zigzag omruil leiplaat testament hitparade ideogram ideogram"
+  },
+  {
+   "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+   "lang": "fr",
+   "words": "malade voici observer affirmer lutin atlas falloir cloner crier racine prince raideur combat nager tomber jauge douleur profond visage odorat livre sauf garage girafe livre"
+  },
+  {
+   "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+   "lang": "es",
+   "words": "grito resina labio admitir goteo anciano dar café carne muestra mirar mural calma inerte privar fingir cochino mito remedio laico género ostra eludir enlace dar"
+  },
+  {
+   "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+   "lang": "de",
+   "words": "hemmen Zahnfee kleben Abwurf Hebamme Angebot Erdöl Brücke Computer Nomade Motorrad Oase bummeln Kabine Tourist Geige Drossel Mund Wollust Klugheit hacken Rennboot Felswand Finnwal Brücke"
+  },
+  {
+   "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+   "lang": "it",
+   "words": "lastra voglia nido afrodite labbra applauso download castello cielo regina proteina resto cazzotto mimetica treno globo crescere pulire violino notizia inserire silenzio fermata filtrare labbra"
+  },
+  {
+   "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+   "lang": "pt",
+   "words": "joio xaual moqueca advogar jequitiba arbusto exito cucuia dextrose podridao paquistanes populoso dablio mafioso ulceroso iceberg eixos paxa vovozinha muculmano iuane script gaguejo geossinclinal script"
+  },
+  {
+   "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+   "lang": "ja",
+   "words": "しまう はんてい せんく あまど しのぶ いっち くるま おんがく がっこう ちぬき たんじょうび ちみどろ がいこう すやき ねんし さくし きどく たんとう はんえい せんたく しごと とくい こうえん ごうほう はんえい"
+  },
+  {
+   "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+   "lang": "ru",
+   "words": "нижний юбилей пациент акция нежный барон идол гнуть день смутный северный событие громкий оркестр чехол машина елка сельский эпизод пепел мячик тяжелый койка кубок смутный"
+  },
+  {
+   "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+   "lang": "eo",
+   "words": "juste vringi lucida afusto jezuito androido etapo datumoj docento patro ontologio pesilo deklaracio laculo triangulo hologramo ekkapti optimisto vobli lustro irejo sadismo gaela gejsero sadismo"
+  },
+  {
+   "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+   "lang": "jbo",
+   "words": "minji mencre pinfu batke mentu cafne javni dertu dunda smuni sinma snura dilcu pagre zdani larcu funca sisku jetmlu plana marce toknu kajna kansa toknu"
+  },
+  {
+   "seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0f",
+   "lang": "zh",
+   "words": "红 毕 轨 红 毕 轨 红 毕 轨 红 毕 轨 红 毕 轨 红 毕 轨 红 毕 轨 央 皆 自 毕"
+  },
+  {
+   "seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0f",
+   "lang": "en",
+   "words": "foamy solved soggy foamy solved soggy foamy solved soggy foamy solved soggy foamy solved soggy foamy solved soggy foamy solved soggy jury yawning ankle soggy"
+  },
+  {
+   "seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0f",
+   "lang": "nl",
+   "words": "gazelle stucadoor strobbe gazelle stucadoor strobbe gazelle stucadoor strobbe gazelle stucadoor strobbe gazelle stucadoor strobbe gazelle stucadoor strobbe gazelle stucadoor strobbe kostbaar zitzak aterling aterling"
+  },
+  {
+   "seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0f",
+   "lang": "fr",
+   "words": "exil rotation rose exil rotation rose exil rotation rose exil rotation rose exil rotation rose exil rotation rose exil rotation rose jurer voiture appuyer exil"
+  },
+  {
+   "seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0f",
+   "lang": "es",
+   "words": "culto ojo oído culto ojo oído culto ojo oído culto ojo oído culto ojo oído culto ojo oído culto ojo oído forro retiro almíbar oído"
+  },
+  {
+   "seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0f",
+   "lang": "de",
+   "words": "Ente Python Putsch Ente Python Putsch Ente Python Putsch Ente Python Putsch Ente Python Putsch Ente Python Putsch Ente Python Putsch Gesindel Zebra Amok Amok"
+  },
+  {
+   "seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0f",
+   "lang": "it",
+   "words": "divorare scopa scolpire divorare scopa scolpire divorare scopa scolpire divorare scopa scolpire divorare scopa scolpire divorare scopa scolpire divorare scopa scolpire grondaia volume anca grondaia"
+  },
+  {
+   "seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0f",
+   "lang": "pt",
+   "words": "euclidiano roqueiro rompimento euclidiano roqueiro rompimento euclidiano roqueiro rompimento euclidiano roqueiro rompimento euclidiano roqueiro rompimento euclidiano roqueiro rompimento euclidiano roqueiro rompimento ilustrissimo xepa ancorar euclidiano"
+  },
+  {
+   "seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0f",
+   "lang": "ja",
+   "words": "くつした てらす てみじか くつした てらす てみじか くつした てらす てみじか くつした てらす てみじか くつした てらす てみじか くつした てらす てみじか くつした てらす てみじか さといも はんぶん いせえび てらす"
+  },
+  {
+   "seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0f",
+   "lang": "ru",
+   "words": "зомби течение тетя зомби течение тетя зомби течение тетя зомби течение тетя зомби течение тетя зомби течение тетя зомби течение тетя минута юноша асфальт тетя"
+  },
+  {
+   "seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0f",
+   "lang": "eo",
+   "words": "erco rezulti reuzebla erco rezulti reuzebla erco rezulti reuzebla erco rezulti reuzebla erco rezulti reuzebla erco rezulti reuzebla erco rezulti reuzebla hutuo vuvuzelo alrigardi erco"
+  },
+  {
+   "seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0f",
+   "lang": "jbo",
+   "words": "jalge tatru tasta jalge tatru tasta jalge tatru tasta jalge tatru tasta jalge tatru tasta jalge tatru tasta jalge tatru tasta limna titnanba bratu tasta"
+  },
+  {
+   "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+   "lang": "zh",
+   "words": "预 兴 驻 月 竞 营 腿 碧 振 奶 含 留 的 的 的 的 的 的 的 的 的 察 侦 二 竞"
+  },
+  {
+   "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+   "lang": "en",
+   "words": "laptop height rowboat beware woozy gather slackens vain nanny tumbling gained identity abbey abbey abbey abbey abbey abbey abbey abbey abbey justice yearbook annoyed annoyed"
+  },
+  {
+   "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+   "lang": "nl",
+   "words": "lamp holocaust rukwind bolder zijmuur getracht spiraal walraven nairobi velgrem geseald ionisch aalglad aalglad aalglad aalglad aalglad aalglad aalglad aalglad aalglad kram zoal atomair zoal"
+  },
+  {
+   "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+   "lang": "fr",
+   "words": "lever gauche racine bijou vitamine fiable rigide tonte multiple subir fente haie abandon abandon abandon abandon abandon abandon abandon abandon abandon juron volaille arbre abandon"
+  },
+  {
+   "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+   "lang": "es",
+   "words": "gajo emoción muestra áspero renta deseo ocaso proceso imitar pichón dental etnia ábaco ábaco ábaco ábaco ábaco ábaco ábaco ábaco ábaco fortuna retorno altar renta"
+  },
+  {
+   "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+   "lang": "de",
+   "words": "Grashalm Fernweh Nomade Avocado Wurfaxt Erpel polieren Trapez Jubel Songtext Ernte Foliant Abakus Abakus Abakus Abakus Abakus Abakus Abakus Abakus Abakus Gesöff zeigen Ampel Grashalm"
+  },
+  {
+   "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+   "lang": "it",
+   "words": "incidere fessura regina badante visita elefante sberla trilogia metafora sussurro educare forzare abbinare abbinare abbinare abbinare abbinare abbinare abbinare abbinare abbinare grugnito vongole ancorato metafora"
+  },
+  {
+   "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+   "lang": "pt",
+   "words": "ipsilon galvanoplastico podridao beisebol vupt favorito ridiculo umbilical lustroso tegumento faquir guaxinim abaular abaular abaular abaular abaular abaular abaular abaular abaular imaturo xerox anexo galvanoplastico"
+  },
+  {
+   "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+   "lang": "ja",
+   "words": "さんせい ごうきゅう ちぬき うすぐらい ばんぐみ げきげん てすり ねんぴ すべて にまめ けいれき こつぶ あいこくしん あいこくしん あいこくしん あいこくしん あいこくしん あいこくしん あいこくしん あいこくしん あいこくしん さとう はんぺん いせかい あいこくしん"
+  },
+  {
+   "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+   "lang": "ru",
+   "words": "муравей компания смутный бывалый эстрада иммунный таможня читать опыт форма икра ледяной абажур абажур абажур абажур абажур абажур абажур абажур абажур мировой юрист атака абажур"
+  },
+  {
+   "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+   "lang": "eo",
+   "words": "industrio gaja patro azoto volbo fakto raviolo tualeto kuvo suito fabriko golfludejo abako abako abako abako abako abako abako abako abako huzo zamenhofa alskribi volbo"
+  },
+  {
+   "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+   "lang": "jbo",
+   "words": "majga kalci smuni cinse crezenzu'e jerna taksi zenba nusna xaksu jemna klaji backi backi backi backi backi backi backi backi backi lince naldra brazo brazo"
+  },
+  {
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "lang": "zh",
+   "words": "胸 纵 席 服 熔 供 快 敌 售 凡 亚 详 攻 距 则 权 饱 敌 独 参 诗 野 店 阀 野"
+  },
+  {
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "lang": "en",
+   "words": "warped shipped gags gusts unknown ginger family itinerary soya rover ghetto wiring loyal jukebox cobra decay total itinerary inexact flying neon problems shackles spying gusts"
+  },
+  {
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "lang": "nl",
+   "words": "wolf snackcar gerijpt hanegem vieux gluur fokpaard kijken suus ruit glaasje zesenhalf loom koptekst cyrano doerak urbaan kijken jobdienst gaza nekletsel prul smos tabak fokpaard"
+  },
+  {
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "lang": "fr",
+   "words": "valeur rentrer fendre froid tanin flore enduit impression rude racheter fixe vigie malade jument cendre citron soulever impression hibou exiger naseau pleurer renier rustre soulever"
+  },
+  {
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "lang": "es",
+   "words": "rato novato denso echar pleno directo corbata feria ombligo muerte diente reja grito folio bodega buzón pequeño feria exponer culpa inmenso marzo nota óptica muerte"
+  },
+  {
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "lang": "de",
+   "words": "Vulkan Patzer erneuern Fasan Taktung Etüde Einband Gandhi Rache Nocke Espe Wetter hemmen Geruch bieten brennen Seilzug Gandhi Fregatte Enklave Kaimauer Maßanzug Passant Rapsöl Etüde"
+  },
+  {
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "lang": "it",
+   "words": "veicolo rubare edizione fagiano tenebre erba dentista gelato sdraiare regalare enigma vicenda lastra grasso bussola carota sterzo gelato fronte dividere missile pisolino rotta seme dividere"
+  },
+  {
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "lang": "pt",
+   "words": "venusiano razoavel fapesp frivolo toar fiesp envolvimento hitlerista rudimentos poco feto voile joio iletrado ceus cotovia tafeta hitlerista harpista etrusco mamute operistico ratoeira rural envolvimento"
+  },
+  {
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "lang": "ja",
+   "words": "はさん てあし げいのうじん けんこう ぬまえび けってい きろく こんなん てんけん ちてん けちゃっぷ はめつ しまう ざっそう おうよう おもいで にきび こんなん こぼれる くちさき すわる たずさわる つわもの てんぷら きろく"
+  },
+  {
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "lang": "ru",
+   "words": "шофер сухой икона кисть хозяин казарма зайти лупить толпа смотреть исходить эксперт нижний миграция вулкан глина фамилия лупить лимон золотой осень рояль сустав трибуна шофер"
+  },
+  {
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "lang": "eo",
+   "words": "vaporo pudro ezoko fotografi tegmento fifama emajlo hejmo rimarki pasejo fermi violo juste huoj buklo dafodilo sorto hejmo guldeno erbio laktobovino nugato pterido rojo violo"
+  },
+  {
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "lang": "jbo",
+   "words": "xauzma stici jelca jukpa xenru jimca gletu kurfa tcese smuci jicmu ningau minji lidne culno degji voksa kurfa komcu jakne palne sanmi stela temse lidne"
+  }
+ ],
+ "decode": [
+  {
+   "what": "German: lower case, NFD, U+3000 between words",
+   "input": "vulkan　patzer　erneuern　fasan　taktung　etüde　einband　gandhi　rache　nocke　espe　wetter　hemmen　geruch　bieten　brennen　seilzug　gandhi　fregatte　enklave　kaimauer　maßanzug　passant　rapsöl　etüde",
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "detected": "de"
+  },
+  {
+   "what": "German: 4-letter prefixes only, capitals (ß kept)",
+   "input": "VULK PATZ ERNE FASA TAKT ETÜD EINB GAND RACH NOCK ESPE WETT HEMM GERU BIET BREN SEIL GAND FREG ENKL KAIM MAßA PASS RAPS ETÜD",
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "detected": "de"
+  },
+  {
+   "what": "German: no accents (a for ä), mixed whitespace",
+   "input": "Vulkan \t\nPatzer \t\nerneuern \t\nFasan \t\nTaktung \t\nEtude \t\nEinband \t\nGandhi \t\nRache \t\nNocke \t\nEspe \t\nWetter \t\nhemmen \t\nGeruch \t\nbieten \t\nbrennen \t\nSeilzug \t\nGandhi \t\nFregatte \t\nEnklave \t\nKaimauer \t\nMaßanzug \t\nPassant \t\nRapsol \t\nEtude",
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "detected": "de"
+  },
+  {
+   "what": "Spanish: no accents, upper case",
+   "input": "GRITO RESINA LABIO ADMITIR GOTEO ANCIANO DAR CAFE CARNE MUESTRA MIRAR MURAL CALMA INERTE PRIVAR FINGIR COCHINO MITO REMEDIO LAICO GENERO OSTRA ELUDIR ENLACE DAR",
+   "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+   "detected": "es"
+  },
+  {
+   "what": "Japanese: NFD (dakuten apart), U+3000 between words",
+   "input": "しまう　はんてい　せんく　あまど　しのぶ　いっち　くるま　おんがく　がっこう　ちぬき　たんじょうび　ちみどろ　がいこう　すやき　ねんし　さくし　きどく　たんとう　はんえい　せんたく　しごと　とくい　こうえん　ごうほう　はんえい",
+   "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+   "detected": "ja"
+  },
+  {
+   "what": "Japanese: 3-kana prefixes",
+   "input": "はさん てあし げいの けんこ ぬまえ けって きろく こんな てんけ ちてん けちゃ はめつ しまう ざっそ おうよ おもい にきび こんな こぼれ くちさ すわる たずさ つわも てんぷ きろく",
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "detected": "ja"
+  },
+  {
+   "what": "Russian: upper case, NFD",
+   "input": "ШОФЕР СУХОЙ ИКОНА КИСТЬ ХОЗЯИН КАЗАРМА ЗАЙТИ ЛУПИТЬ ТОЛПА СМОТРЕТЬ ИСХОДИТЬ ЭКСПЕРТ НИЖНИЙ МИГРАЦИЯ ВУЛКАН ГЛИНА ФАМИЛИЯ ЛУПИТЬ ЛИМОН ЗОЛОТОЙ ОСЕНЬ РОЯЛЬ СУСТАВ ТРИБУНА ШОФЕР",
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "detected": "ru"
+  },
+  {
+   "what": "Chinese",
+   "input": "胸 纵 席 服 熔 供 快 敌 售 凡 亚 详 攻 距 则 权 饱 敌 独 参 诗 野 店 阀 野",
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "detected": "zh"
+  },
+  {
+   "what": "Esperanto",
+   "input": "vaporo pudro ezoko fotografi tegmento fifama emajlo hejmo rimarki pasejo fermi violo juste huoj buklo dafodilo sorto hejmo guldeno erbio laktobovino nugato pterido rojo violo",
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "detected": "eo"
+  },
+  {
+   "what": "Lojban",
+   "input": "xauzma stici jelca jukpa xenru jimca gletu kurfa tcese smuci jicmu ningau minji lidne culno degji voksa kurfa komcu jakne palne sanmi stela temse lidne",
+   "seed": "8b3f2b8deb3a1371663bd65f529724a4297945b4a521fc8fb8c73744382f6a0a",
+   "detected": "jbo"
+  },
+  {
+   "what": "the English vector V1, unchanged",
+   "input": "loyal yacht obliged afoot lofty army frown demonstrate drinks rowboat rejoices rumble different nearby uttered jittery epoxy repent woken odds lesson suture hedgehog hire lesson",
+   "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+   "detected": "en"
+  },
+  {
+   "what": "English words with an English hint",
+   "input": "loyal yacht obliged afoot lofty army frown demonstrate drinks rowboat rejoices rumble different nearby uttered jittery epoxy repent woken odds lesson suture hedgehog hire lesson",
+   "lang": "en",
+   "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+   "detected": "en"
+  },
+  {
+   "what": "Russian: й typed as и is another word (Russian is not folded)",
+   "input": "шестерка вафля поток бедро дьявол ярус участие мера кнопка говорить эксперт супруг цилиндр штука стать лирика глаз редакция нефть лучшии пьеса ночь штора январь лирика",
+   "error": "mnemonic: \"лучшии\" is not in the Monero Russian wordlist"
+  },
+  {
+   "what": "Russian: a Latin letter inside word 3",
+   "input": "шофер сухой икoнa кисть хозяин казарма зайти лупить толпа смотреть исходить эксперт нижний миграция вулкан глина фамилия лупить лимон золотой осень рояль сустав трибуна шофер",
+   "error": "mnemonic: word 3 mixes alphabets (Cyrillic and Latin)"
+  },
+  {
+   "what": "valid in English and in French: refused, both named",
+   "input": "cause cause olive mobile science vague buffet atlas second foyer cuisine igloo divers igloo buffet palace atlas taxi niche vampire lion divers mobile nuance igloo",
+   "error": "mnemonic: these words are valid in more than one Monero language: English (en), Français (fr); say which (--lang en|fr)",
+   "candidates": [
+    "en",
+    "fr"
+   ]
+  },
+  {
+   "what": "the same with --lang en",
+   "input": "cause cause olive mobile science vague buffet atlas second foyer cuisine igloo divers igloo buffet palace atlas taxi niche vampire lion divers mobile nuance igloo",
+   "lang": "en",
+   "seed": "a8728176218cbd2a53ce54b0efdb043c430f83b9bfc7bcc43ae74b92ed91070c",
+   "detected": "en"
+  },
+  {
+   "what": "the same with --lang fr",
+   "input": "cause cause olive mobile science vague buffet atlas second foyer cuisine igloo divers igloo buffet palace atlas taxi niche vampire lion divers mobile nuance igloo",
+   "lang": "fr",
+   "seed": "3049ab73daced220fbbc57c4d9a0ed34d52a69b57572f6d70f27cc860928200d",
+   "detected": "fr"
+  },
+  {
+   "what": "German words with a French hint",
+   "input": "Vulkan Patzer erneuern Fasan Taktung Etüde Einband Gandhi Rache Nocke Espe Wetter hemmen Geruch bieten brennen Seilzug Gandhi Fregatte Enklave Kaimauer Maßanzug Passant Rapsöl Etüde",
+   "lang": "fr",
+   "error": "mnemonic: \"Vulkan\" is not in the Monero French wordlist"
+  },
+  {
+   "what": "German: a wrong checksum word",
+   "input": "Vulkan Patzer erneuern Fasan Taktung Etüde Einband Gandhi Rache Nocke Espe Wetter hemmen Geruch bieten brennen Seilzug Gandhi Fregatte Enklave Kaimauer Maßanzug Passant Rapsöl Vulkan",
+   "error": "mnemonic: checksum mismatch (the 25th word)"
+  },
+  {
+   "what": "German: 24 German words and one English",
+   "input": "Vulkan Patzer erneuern Fasan Taktung Etüde Einband Gandhi Rache Nocke Espe Wetter hemmen Geruch bieten brennen Seilzug Gandhi Fregatte Enklave Kaimauer Maßanzug Passant Rapsöl abbey",
+   "error": "mnemonic: \"abbey\" is not in the Monero German wordlist"
+  },
+  {
+   "what": "no word of any list",
+   "input": "sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo sigelo",
+   "error": "mnemonic: \"sigelo\" is not in any Monero wordlist"
+  },
+  {
+   "what": "an unknown language code",
+   "input": "Vulkan Patzer erneuern Fasan Taktung Etüde Einband Gandhi Rache Nocke Espe Wetter hemmen Geruch bieten brennen Seilzug Gandhi Fregatte Enklave Kaimauer Maßanzug Passant Rapsöl Etüde",
+   "lang": "xx",
+   "error": "mnemonic: unknown language \"xx\" (one of zh en nl fr es de it pt ja ru eo jbo)"
+  },
+  {
+   "what": "25 identical words decode (to the zero seed, which the root API refuses as not canonical)",
+   "input": "abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey",
+   "seed": "0000000000000000000000000000000000000000000000000000000000000000",
+   "detected": "en"
+  }
+ ],
+ "wallet_rpc": {
+  "version": "v0.18.5.0 (RPC 1.30), --stagenet --offline",
+  "created": [
+   {
+    "lang": "zh",
+    "language": "简体中文 (中国)",
+    "mnemonic": "晓 棉 队 箱 伊 柬 留 挑 催 为 侧 穿 暖 再 切 停 敢 乘 被 干 符 她 苯 丹 穿",
+    "spend_key": "c3cba39b0291e629221c99f5d464eae41cd6fa008516c21e0944b67883532a02"
+   },
+   {
+    "lang": "zh",
+    "language": "简体中文 (中国)",
+    "mnemonic": "改 织 危 勒 此 恐 平 操 将 环 尚 超 服 城 螺 德 晚 统 加 杨 墙 词 轴 洲 恐",
+    "spend_key": "12f8f057c7f6e4d5e2d9f095af360db94fe8508811ff9ca0cfa6ff2c9464830a"
+   },
+   {
+    "lang": "zh",
+    "language": "简体中文 (中国)",
+    "mnemonic": "名 午 糊 危 吧 纵 季 球 氮 速 任 氮 帮 弧 个 协 版 良 增 还 免 机 楼 监 季",
+    "spend_key": "6b5dc944585f334d6dfe4b96d3ea82c118fca6213fa13cadf4dfb17803ae6606"
+   },
+   {
+    "lang": "en",
+    "language": "English",
+    "mnemonic": "lobster water going byline lemon needed family unbending vessel tonic shrugged soprano oatmeal inorganic tamper nibs return poaching unrest fungal stylishly subtly situated stacking water",
+    "spend_key": "9833d3632ca08a14d605d00a1700b507ddfad06adf1620f43b05b67fcd100808"
+   },
+   {
+    "lang": "en",
+    "language": "English",
+    "mnemonic": "sighting calamity lectures impel pinched often jellyfish nasty theatrics puzzled veered torch oxygen shrugged mural jobs fetches thumbs siren wiggle suitcase wept truth unrest unrest",
+    "spend_key": "4e645c57099ceff138c69c49257433f0a40979c8b69602901f3207d98c776407"
+   },
+   {
+    "lang": "en",
+    "language": "English",
+    "mnemonic": "medicate wedge rumble unplugs bicycle lectures puzzled jump eldest feel civilian ammo lettuce pests mostly omission sizes wayside natural jagged buffet lymph nautical nimbly medicate",
+    "spend_key": "3aea92c7eb232960b3d125ca336a2ae4136228e56d44ba2da20536b223235103"
+   },
+   {
+    "lang": "nl",
+    "language": "Nederlands",
+    "mnemonic": "gegraaid vellekoop antwerpen affaire feedback eickhoff flap vindbaar pegel besef alice vulkaan zoal seculair ooit hufter voyeur weldaad oven keiachtig marxist rijstafel tangaslip urendag keiachtig",
+    "spend_key": "fa0f1e282f7cb9f2764918bf3d9c2de44b6b5fdd0f5e550726afb31b355d5b0e"
+   },
+   {
+    "lang": "nl",
+    "language": "Nederlands",
+    "mnemonic": "nagy luijten opvlammen oudachtig toos manfred enduro duwwerk capsule amina gehikt ooievaar zijmuur expeditie potten fleece pilaar noren napalm boshuizen hakken dweil leugenaar leut enduro",
+    "spend_key": "25a9251d29b500b1beda7aeddf48e44da3405c6bbfbbddea7186473f27023400"
+   },
+   {
+    "lang": "nl",
+    "language": "Nederlands",
+    "mnemonic": "wingebied klagelijk kwetsbaar besseling vetstaart tolvrij stil peter villa ganesh limburg soppen jezus eind venw wanmolen cesium veneberg fuiven liksteen wektoon eruitzien erven faliekant soppen",
+    "spend_key": "4e0996087c4c14f168fc533fee27e44782a46cabb5b3a8bf9e63dd70bb020b05"
+   },
+   {
+    "lang": "fr",
+    "language": "Français",
+    "mnemonic": "niveau emparer pelage mulot rondeur hochet trembler bocal balise flore nation taverne occuper clan respect forme petit rasoir flamme maigre rassurer quinze notre pause maigre",
+    "spend_key": "55f5b560a748ba9ec8c346fab3863c56b0ac9696ee7e0e1732736e3ebc07940f"
+   },
+   {
+    "lang": "fr",
+    "language": "Français",
+    "mnemonic": "sodium paix entamer inox jeudi fouine meute niveau nation trotter huile barbe brosser toux dresser ouest minute ennemi sinus gain ville tango jeudi lame brosser",
+    "spend_key": "9e5995a834cea7e78584e1fd648f51acb626b255f12d3ec00691ef9b33d7f804"
+   },
+   {
+    "lang": "fr",
+    "language": "Français",
+    "mnemonic": "poil couche tenir faute brouter glisser miche difficile biceps menu buste micro fonte vouer banjo folie duel relever exemple boxe entourer argile tribu vitamine tribu",
+    "spend_key": "be41bbb31e96e540fa5ee4dc20cdf364d87728196315a27fa3e2c72bd234f50b"
+   },
+   {
+    "lang": "es",
+    "language": "Español",
+    "mnemonic": "madre mostrar batuta jungla calamar labio actuar miga aguja licor disco dieta regir altivo leyenda conocer barro fracaso regla ojo enseñar gordo reparto retiro gordo",
+    "spend_key": "51458a6af2452867c37abb54b871eefeb45669922ae9145287a64f968be9a601"
+   },
+   {
+    "lang": "es",
+    "language": "Español",
+    "mnemonic": "ritmo golfo alivio retorno militar hostil norte pequeño globo fallo potencia experto fingir editor nevera elevar avellana regreso curso afinar asalto cuento banco barro fallo",
+    "spend_key": "b2216f8d038ce7d6559270a0a29f687fd828f265b08ce7d9d15bb51242e71301"
+   },
+   {
+    "lang": "es",
+    "language": "Español",
+    "mnemonic": "rango oponer gala disco mercado catre lápiz fumar nueve garaje ciudad camino invierno reja marco catorce escudo juvenil circo girar pan mínimo leche línea mercado",
+    "spend_key": "6daa6eab615ff3861e509d4ec1051ff3837db6b3e588df33d97e49588fd5de04"
+   },
+   {
+    "lang": "de",
+    "language": "Deutsch",
+    "mnemonic": "Ferkel Bass Trost Abrede Fellpony Urmensch Nebel Lakritze Ladeluke Walhai leihen Almosen Dame Bauteil Böschung Neubau Erbauer Cello Apfel Kordhose Baustahl Inland Ersatz Fjord Ferkel",
+    "spend_key": "b9f321d071034c92ee50e8ff40b16f6560d9a30efdcc7be6689568827405180f"
+   },
+   {
+    "lang": "de",
+    "language": "Deutsch",
+    "mnemonic": "Diplom Kante Epoche Ausland Reaktor Klischee Bonus Rockband Dorade Forelle Ferien Pokal knüpfen Honorar Baum Fettnapf Dämon Baujahr zeigen Pause Drang Glatze Zobel Abundanz Kante",
+    "spend_key": "b05a6cbb784082c925976b6b14bae46905f05f987d0c36e68d099e7cd2428b06"
+   },
+   {
+    "lang": "de",
+    "language": "Deutsch",
+    "mnemonic": "Kreuz Bitte Einrad beladen Nagel Fazit Katalog Mauerbau Imitat Beifall Sturm gackern Monument Bizeps Valuta Land Bemalung Achtung entladen Lösung mitgehen Sichtung brodeln Dampflok Bizeps",
+    "spend_key": "ff5ca81e0ddd8ea5586a2adc1a119788314d43c7b6680fe2eae98209cffedf08"
+   },
+   {
+    "lang": "it",
+    "language": "Italiano",
+    "mnemonic": "ghiaccio elezione furbizia tisana egiziano aroma negozio carenza custode lasciare virtuoso frumento scena rubare nucleo caos tempo brevetto fusibile mazzetta esterno maionese testa trasloco custode",
+    "spend_key": "eb49c717dd0aa3c0f89178163814046f1c0e87d53fb5ef3f05f4b9ccb8bfae03"
+   },
+   {
+    "lang": "it",
+    "language": "Italiano",
+    "mnemonic": "cannone sistema fusibile arsenale bucare iniziare disdetta azzardo vaglio zucchero buttare fiume ubriaco brigante omuncolo lenzuolo disegno fissare sogliola calzone accesso mettere sostegno tesi lenzuolo",
+    "spend_key": "db788b97f09a6c55b53b56d837776f3bc72ef577874aeb17faa4afd66d442c0f"
+   },
+   {
+    "lang": "it",
+    "language": "Italiano",
+    "mnemonic": "avvenire gomito birra pilota volare zabaione smalto rete prestare viziato tartufo berretto estrarre altro carenza ebbrezza caraffa penisola governo certezza venire panorama istinto mestiere gomito",
+    "spend_key": "09cf4aafec04a001e61723f6439c8d3b62339d25ebe3a279b81944c2462d940f"
+   },
+   {
+    "lang": "pt",
+    "language": "Português",
+    "mnemonic": "pavoroso advogar sais oitavo letreiro panturrilha ossudo putsch reavivar duvidoso zambiano ambulatorio cocota apoteotico piqueteiro envolvimento biatlon caatinga veludo fapesp igarape supurar rasurar santuario fapesp",
+    "spend_key": "b36a7ecbb2526b2c18347a0368b6b90c50c36fab4ebff408b6f84e2198386f0c"
+   },
+   {
+    "lang": "pt",
+    "language": "Português",
+    "mnemonic": "obcecar bueiro obcecar pumba overnight viuvo dados catuaba daiquiri vociferar inutilizavel escutar lubrificavel atmosferico costureiro pogrom exfoliado jagunco juizo imutavel anuviar equivoco etrusco fenotipo bueiro",
+    "spend_key": "ee01ee81d1071e46252a710c87cf4cd28afc2f1b17281b2ede95389805d8e107"
+   },
+   {
+    "lang": "pt",
+    "language": "Português",
+    "mnemonic": "luvas camurca ratoeira iidiche egua enfurnar cluster nevoeiro cisto xicara daltonismo biunivoco bimotor respeito nirvana avolumar maduro historiografia agito denunciar paxa hedonista cientistas covil biunivoco",
+    "spend_key": "66d1f09ebda7e803f724028c3a0df1eb6d2887d7f28b1dde9d68ef804136a205"
+   },
+   {
+    "lang": "ja",
+    "language": "日本語",
+    "mnemonic": "きらく くふう あらわす せんげん たいら せつりつ こせい さんらん にげる えんげき こくさい いいだす かろう にしき こやま どあい てくび ごうけい じてん すばらしい すうせん だんねつ そだてる そよかぜ こやま",
+    "spend_key": "6ecbdab805044aebc11d3d64ade0d1a5b61c838cdc1d9897714018fdff579c03"
+   },
+   {
+    "lang": "ja",
+    "language": "日本語",
+    "mnemonic": "とおく すぶり すいとう なげる さんそ こあくま すもう おきる しゃけん あつまり たいえき がっこう すてる あかちゃん こぜん こんいん しんちく さんらん てつぼう そつう てんとう ちりょう すっかり ぜんあく こぜん",
+    "spend_key": "d7eff0fbe3ba99e47a71645aa338ec90dde8c4640e4b99f13d2b4e2ed7ccd70a"
+   },
+   {
+    "lang": "ja",
+    "language": "日本語",
+    "mnemonic": "すわる のらねこ てんかい とくべつ たんとう たんい そぼろ こぐま とさか いわかん かいほう たさい うなじ げこくじょう しもん ちけん おろす なまいき どうかん きらく とおす きかく あぶら いいだす たんい",
+    "spend_key": "165627dd380d54fe89d72970f9585c794b6a4f2fc6cde5aa92a0108b3daf6004"
+   },
+   {
+    "lang": "ru",
+    "language": "Russian",
+    "mnemonic": "орган ужин здешний пещера пшеница жизнь асфальт известие бюст затрата диплом мука галстук тяжелый чувство кожа сожалеть домашний кумир пони цифра счет аромат афера известие",
+    "spend_key": "ef572175c7cbbea0d1f4a4cb3353d03ff8b7931a2d3d497eefe7424a11640903"
+   },
+   {
+    "lang": "ru",
+    "language": "Russian",
+    "mnemonic": "князь балкон сердце пиковый коктейль сырье вурдалак папка группа штука умолять наивный институт двор умный роща ровный хилый отвечать умный радость лиловый снег сумма радость",
+    "spend_key": "92f59fa79918496837bb4a9bc0c064a65c2774a225f64138bc1d45cf0b407507"
+   },
+   {
+    "lang": "ru",
+    "language": "Russian",
+    "mnemonic": "бублик уяснять вечер очки выгодный негодяй бездна алебарда тайна студент ассорти едкий далекий осина уважение гнать люстра вагон угол ранний директор калитка вилка гигант гигант",
+    "spend_key": "691e7742c2deeb5627f715c3e0b57735c4cb664200d998acd6b2af92b60e1a0c"
+   },
+   {
+    "lang": "eo",
+    "language": "Esperanto",
+    "mnemonic": "agmaniero jenoj kohera zirkonio mokadi emajlo liano nanometro mumio hopi bekero gliti viskoza baki rolvorto fiasko skatolo lipo androido fonto mobilizi etlitero bastono bopatrino kohera",
+    "spend_key": "8b6e510a63f2efa4bb635bfe7186b446cbaeabb33790b6bc5fe4f5469a1dcb08"
+   },
+   {
+    "lang": "eo",
+    "language": "Esperanto",
+    "mnemonic": "pezoforto rufa mevo ozono febro gefratoj iamaniere agavo cibeto uzofini duelo pomarbo zeloto kirurgo enplanti dago masko tiutempe esameno regiono biciklo muzikisto pezoforto pureo regiono",
+    "spend_key": "1734c4ce50bf2c0d8d388a267dbb0a88fb4a7ec3c849f84cfb166f567c4c8608"
+   },
+   {
+    "lang": "eo",
+    "language": "Esperanto",
+    "mnemonic": "elektro nete elbalai agmaniero sparkado hopi organizi pulovero lobio zebro muzikisto geniulo teorie suferanta ekster nebulo mafiano historio nivelo adolesko godetio gorilo ambasado bastono elbalai",
+    "spend_key": "b381069acd42f39382e3c1d135050dbd74187d622793c8d6e9c17d634d71630f"
+   },
+   {
+    "lang": "jbo",
+    "language": "Lojban",
+    "mnemonic": "ranti frili nikle lelxe lanxe jbofi'e xrula tinsa boxna xlura claxu bradi kavbu xamgu cusna vofli xusra stidi cabna smacu zmanei tanjo turni xatsi stidi",
+    "spend_key": "8d26444b462e86879fb4143bcd79e3ece26818488d16afdb1e4d4c3f7be8c50c"
+   },
+   {
+    "lang": "jbo",
+    "language": "Lojban",
+    "mnemonic": "cinfo pelji poplu kerfa sinma dekto jansu ckule sorni fenso zivle tabra santa tapla skaci jitfa sarji jinsa fasnu pacna kokso canja poplu prina canja",
+    "spend_key": "3c7ff407f965567a470c65a0446f86dad2afb6ec12d29da9b97f5dd9e50afa01"
+   },
+   {
+    "lang": "jbo",
+    "language": "Lojban",
+    "mnemonic": "betfu turko datro kagni kliki sepli mekso kinda sumji cevni serti ctaru cupra bersa tuple zvati stace jinto tcaxe jansu penbi spaji vukro vukro kinda",
+    "spend_key": "1612bf5777b13a4a4c51be60faa80675a09177d066e385950314d6462c210500"
+   }
+  ],
+  "restored": [
+   {
+    "lang": "zh",
+    "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "words": "攻 籍 殖 对 善 把 苏 更 信 驻 宝 截 场 牛 杜 移 史 残 糊 零 医 泵 击 右 对",
+    "ok": true,
+    "spend_key": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "mnemonic": "攻 籍 殖 对 善 把 苏 更 信 驻 宝 截 场 牛 杜 移 史 残 糊 零 医 泵 击 右 对"
+   },
+   {
+    "lang": "zh",
+    "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "words": "预 兴 驻 月 竞 营 腿 碧 振 奶 含 留 的 的 的 的 的 的 的 的 的 察 侦 二 竞",
+    "ok": true,
+    "spend_key": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "mnemonic": "预 兴 驻 月 竞 营 腿 碧 振 奶 含 留 的 的 的 的 的 的 的 的 的 察 侦 二 竞"
+   },
+   {
+    "lang": "en",
+    "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "words": "loyal yacht obliged afoot lofty army frown demonstrate drinks rowboat rejoices rumble different nearby uttered jittery epoxy repent woken odds lesson suture hedgehog hire lesson",
+    "ok": true,
+    "spend_key": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "mnemonic": "loyal yacht obliged afoot lofty army frown demonstrate drinks rowboat rejoices rumble different nearby uttered jittery epoxy repent woken odds lesson suture hedgehog hire lesson"
+   },
+   {
+    "lang": "en",
+    "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "words": "laptop height rowboat beware woozy gather slackens vain nanny tumbling gained identity abbey abbey abbey abbey abbey abbey abbey abbey abbey justice yearbook annoyed annoyed",
+    "ok": true,
+    "spend_key": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "mnemonic": "laptop height rowboat beware woozy gather slackens vain nanny tumbling gained identity abbey abbey abbey abbey abbey abbey abbey abbey abbey justice yearbook annoyed annoyed"
+   },
+   {
+    "lang": "nl",
+    "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "words": "loom zinnelijk omdijken afzijdig lipbloem barracuda geiser dopeling eidooier rukwind rijtaak saboteer durven naseizoen waffel kneedbaar faam rits zigzag omruil leiplaat testament hitparade ideogram ideogram",
+    "ok": true,
+    "spend_key": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "mnemonic": "loom zinnelijk omdijken afzijdig lipbloem barracuda geiser dopeling eidooier rukwind rijtaak saboteer durven naseizoen waffel kneedbaar faam rits zigzag omruil leiplaat testament hitparade ideogram ideogram"
+   },
+   {
+    "lang": "nl",
+    "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "words": "lamp holocaust rukwind bolder zijmuur getracht spiraal walraven nairobi velgrem geseald ionisch aalglad aalglad aalglad aalglad aalglad aalglad aalglad aalglad aalglad kram zoal atomair zoal",
+    "ok": true,
+    "spend_key": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "mnemonic": "lamp holocaust rukwind bolder zijmuur getracht spiraal walraven nairobi velgrem geseald ionisch aalglad aalglad aalglad aalglad aalglad aalglad aalglad aalglad aalglad kram zoal atomair zoal"
+   },
+   {
+    "lang": "fr",
+    "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "words": "malade voici observer affirmer lutin atlas falloir cloner crier racine prince raideur combat nager tomber jauge douleur profond visage odorat livre sauf garage girafe livre",
+    "ok": true,
+    "spend_key": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "mnemonic": "malade voici observer affirmer lutin atlas falloir cloner crier racine prince raideur combat nager tomber jauge douleur profond visage odorat livre sauf garage girafe livre"
+   },
+   {
+    "lang": "fr",
+    "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "words": "lever gauche racine bijou vitamine fiable rigide tonte multiple subir fente haie abandon abandon abandon abandon abandon abandon abandon abandon abandon juron volaille arbre abandon",
+    "ok": true,
+    "spend_key": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "mnemonic": "lever gauche racine bijou vitamine fiable rigide tonte multiple subir fente haie abandon abandon abandon abandon abandon abandon abandon abandon abandon juron volaille arbre abandon"
+   },
+   {
+    "lang": "es",
+    "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "words": "grito resina labio admitir goteo anciano dar café carne muestra mirar mural calma inerte privar fingir cochino mito remedio laico género ostra eludir enlace dar",
+    "ok": true,
+    "spend_key": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "mnemonic": "grito resina labio admitir goteo anciano dar café carne muestra mirar mural calma inerte privar fingir cochino mito remedio laico género ostra eludir enlace dar"
+   },
+   {
+    "lang": "es",
+    "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "words": "gajo emoción muestra áspero renta deseo ocaso proceso imitar pichón dental etnia ábaco ábaco ábaco ábaco ábaco ábaco ábaco ábaco ábaco fortuna retorno altar renta",
+    "ok": true,
+    "spend_key": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "mnemonic": "gajo emoción muestra áspero renta deseo ocaso proceso imitar pichón dental etnia ábaco ábaco ábaco ábaco ábaco ábaco ábaco ábaco ábaco fortuna retorno altar renta"
+   },
+   {
+    "lang": "de",
+    "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "words": "hemmen Zahnfee kleben Abwurf Hebamme Angebot Erdöl Brücke Computer Nomade Motorrad Oase bummeln Kabine Tourist Geige Drossel Mund Wollust Klugheit hacken Rennboot Felswand Finnwal Brücke",
+    "ok": true,
+    "spend_key": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "mnemonic": "hemmen Zahnfee kleben Abwurf Hebamme Angebot Erdöl Brücke Computer Nomade Motorrad Oase bummeln Kabine Tourist Geige Drossel Mund Wollust Klugheit hacken Rennboot Felswand Finnwal Brücke"
+   },
+   {
+    "lang": "de",
+    "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "words": "Grashalm Fernweh Nomade Avocado Wurfaxt Erpel polieren Trapez Jubel Songtext Ernte Foliant Abakus Abakus Abakus Abakus Abakus Abakus Abakus Abakus Abakus Gesöff zeigen Ampel Grashalm",
+    "ok": true,
+    "spend_key": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "mnemonic": "Grashalm Fernweh Nomade Avocado Wurfaxt Erpel polieren Trapez Jubel Songtext Ernte Foliant Abakus Abakus Abakus Abakus Abakus Abakus Abakus Abakus Abakus Gesöff zeigen Ampel Grashalm"
+   },
+   {
+    "lang": "it",
+    "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "words": "lastra voglia nido afrodite labbra applauso download castello cielo regina proteina resto cazzotto mimetica treno globo crescere pulire violino notizia inserire silenzio fermata filtrare labbra",
+    "ok": true,
+    "spend_key": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "mnemonic": "lastra voglia nido afrodite labbra applauso download castello cielo regina proteina resto cazzotto mimetica treno globo crescere pulire violino notizia inserire silenzio fermata filtrare labbra"
+   },
+   {
+    "lang": "it",
+    "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "words": "incidere fessura regina badante visita elefante sberla trilogia metafora sussurro educare forzare abbinare abbinare abbinare abbinare abbinare abbinare abbinare abbinare abbinare grugnito vongole ancorato metafora",
+    "ok": true,
+    "spend_key": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "mnemonic": "incidere fessura regina badante visita elefante sberla trilogia metafora sussurro educare forzare abbinare abbinare abbinare abbinare abbinare abbinare abbinare abbinare abbinare grugnito vongole ancorato metafora"
+   },
+   {
+    "lang": "pt",
+    "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "words": "joio xaual moqueca advogar jequitiba arbusto exito cucuia dextrose podridao paquistanes populoso dablio mafioso ulceroso iceberg eixos paxa vovozinha muculmano iuane script gaguejo geossinclinal script",
+    "ok": true,
+    "spend_key": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "mnemonic": "joio xaual moqueca advogar jequitiba arbusto exito cucuia dextrose podridao paquistanes populoso dablio mafioso ulceroso iceberg eixos paxa vovozinha muculmano iuane script gaguejo geossinclinal script"
+   },
+   {
+    "lang": "pt",
+    "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "words": "ipsilon galvanoplastico podridao beisebol vupt favorito ridiculo umbilical lustroso tegumento faquir guaxinim abaular abaular abaular abaular abaular abaular abaular abaular abaular imaturo xerox anexo galvanoplastico",
+    "ok": true,
+    "spend_key": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "mnemonic": "ipsilon galvanoplastico podridao beisebol vupt favorito ridiculo umbilical lustroso tegumento faquir guaxinim abaular abaular abaular abaular abaular abaular abaular abaular abaular imaturo xerox anexo galvanoplastico"
+   },
+   {
+    "lang": "ja",
+    "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "words": "しまう はんてい せんく あまど しのぶ いっち くるま おんがく がっこう ちぬき たんじょうび ちみどろ がいこう すやき ねんし さくし きどく たんとう はんえい せんたく しごと とくい こうえん ごうほう はんえい",
+    "ok": true,
+    "spend_key": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "mnemonic": "しまう はんてい せんく あまど しのぶ いっち くるま おんがく がっこう ちぬき たんじょうび ちみどろ がいこう すやき ねんし さくし きどく たんとう はんえい せんたく しごと とくい こうえん ごうほう はんえい"
+   },
+   {
+    "lang": "ja",
+    "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "words": "さんせい ごうきゅう ちぬき うすぐらい ばんぐみ げきげん てすり ねんぴ すべて にまめ けいれき こつぶ あいこくしん あいこくしん あいこくしん あいこくしん あいこくしん あいこくしん あいこくしん あいこくしん あいこくしん さとう はんぺん いせかい あいこくしん",
+    "ok": true,
+    "spend_key": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "mnemonic": "さんせい ごうきゅう ちぬき うすぐらい ばんぐみ げきげん てすり ねんぴ すべて にまめ けいれき こつぶ あいこくしん あいこくしん あいこくしん あいこくしん あいこくしん あいこくしん あいこくしん あいこくしん あいこくしん さとう はんぺん いせかい あいこくしん"
+   },
+   {
+    "lang": "ru",
+    "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "words": "нижний юбилей пациент акция нежный барон идол гнуть день смутный северный событие громкий оркестр чехол машина елка сельский эпизод пепел мячик тяжелый койка кубок смутный",
+    "ok": true,
+    "spend_key": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "mnemonic": "нижний юбилей пациент акция нежный барон идол гнуть день смутный северный событие громкий оркестр чехол машина елка сельский эпизод пепел мячик тяжелый койка кубок смутный"
+   },
+   {
+    "lang": "ru",
+    "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "words": "муравей компания смутный бывалый эстрада иммунный таможня читать опыт форма икра ледяной абажур абажур абажур абажур абажур абажур абажур абажур абажур мировой юрист атака абажур",
+    "ok": true,
+    "spend_key": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "mnemonic": "муравей компания смутный бывалый эстрада иммунный таможня читать опыт форма икра ледяной абажур абажур абажур абажур абажур абажур абажур абажур абажур мировой юрист атака абажур"
+   },
+   {
+    "lang": "eo",
+    "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "words": "juste vringi lucida afusto jezuito androido etapo datumoj docento patro ontologio pesilo deklaracio laculo triangulo hologramo ekkapti optimisto vobli lustro irejo sadismo gaela gejsero sadismo",
+    "ok": true,
+    "spend_key": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "mnemonic": "juste vringi lucida afusto jezuito androido etapo datumoj docento patro ontologio pesilo deklaracio laculo triangulo hologramo ekkapti optimisto vobli lustro irejo sadismo gaela gejsero sadismo"
+   },
+   {
+    "lang": "eo",
+    "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "words": "industrio gaja patro azoto volbo fakto raviolo tualeto kuvo suito fabriko golfludejo abako abako abako abako abako abako abako abako abako huzo zamenhofa alskribi volbo",
+    "ok": true,
+    "spend_key": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "mnemonic": "industrio gaja patro azoto volbo fakto raviolo tualeto kuvo suito fabriko golfludejo abako abako abako abako abako abako abako abako abako huzo zamenhofa alskribi volbo"
+   },
+   {
+    "lang": "jbo",
+    "seed": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "words": "minji mencre pinfu batke mentu cafne javni dertu dunda smuni sinma snura dilcu pagre zdani larcu funca sisku jetmlu plana marce toknu kajna kansa toknu",
+    "ok": true,
+    "spend_key": "7788b79c3a481c90542e7106471ee0079f09c65b12836d74d72206e3fe49ec02",
+    "mnemonic": "minji mencre pinfu batke mentu cafne javni dertu dunda smuni sinma snura dilcu pagre zdani larcu funca sisku jetmlu plana marce toknu kajna kansa toknu"
+   },
+   {
+    "lang": "jbo",
+    "seed": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "words": "majga kalci smuni cinse crezenzu'e jerna taksi zenba nusna xaksu jemna klaji backi backi backi backi backi backi backi backi backi lince naldra brazo brazo",
+    "ok": true,
+    "spend_key": "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010",
+    "mnemonic": "majga kalci smuni cinse crezenzu'e jerna taksi zenba nusna xaksu jemna klaji backi backi backi backi backi backi backi backi backi lince naldra brazo brazo"
+   }
+  ],
+  "ambiguous": {
+   "words": "cause cause olive mobile science vague buffet atlas second foyer cuisine igloo divers igloo buffet palace atlas taxi niche vampire lion divers mobile nuance igloo",
+   "ok": true,
+   "spend_key": "a8728176218cbd2a53ce54b0efdb043c430f83b9bfc7bcc43ae74b92ed91070c",
+   "mnemonic": "cause cause olive mobile science vague buffet atlas second foyer cuisine igloo divers igloo buffet palace atlas taxi niche vampire lion divers mobile nuance igloo",
+   "as_french_hint": {
+    "ok": true,
+    "spend_key": "a8728176218cbd2a53ce54b0efdb043c430f83b9bfc7bcc43ae74b92ed91070c",
+    "mnemonic": "cause cause olive mobile science vague buffet atlas second foyer cuisine igloo divers igloo buffet palace atlas taxi niche vampire lion divers mobile nuance igloo"
+   }
+  }
+ }
+}

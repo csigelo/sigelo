@@ -1,13 +1,44 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 /**
  * The Monero English mnemonic wordlist: monero-project/monero src/mnemonics/english.h at
- * d02c7c57a7b9e9ce0eead684a48345c6f48fea81, 1626 words, unique prefix length 3. SHA-256 of
+ * d02c7c57a7b9e9ce0eead684a48345c6f48fea81 (identical at 46d789f), 1626 words, unique prefix length 3. SHA-256 of
  * the words joined by "\n" with a trailing "\n":
  * eaa6bce7dd92f4d6dd74f224264e0ef4ad21095d68ec77616b26ceb599baf4f7 (src/test.ts pins it).
  *
- * Data only; the Electrum-style encoding over it is in src/keys.ts. Embedded for the same
+ * Data only; the Electrum-style encoding over it is in src/mnemonic.ts. Embedded for the same
  * reason the BIP-39 list was: a third dependency or a runtime file read is out (CLAUDE.md), and
  * the offline box must not depend on anything it cannot verify. The order IS the encoding.
+ *
+ * The list is The Monero Project's, under the BSD-3-Clause licence, whose clause 1 asks that
+ * redistributed source keep this notice (the other eleven lists: src/monero-wordlists.ts):
+ *
+ * Copyright (c) 2014-2024, The Monero Project
+ *
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without modification, are
+ * permitted provided that the following conditions are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright notice, this list of
+ *    conditions and the following disclaimer.
+ *
+ * 2. Redistributions in binary form must reproduce the above copyright notice, this list
+ *    of conditions and the following disclaimer in the documentation and/or other
+ *    materials provided with the distribution.
+ *
+ * 3. Neither the name of the copyright holder nor the names of its contributors may be
+ *    used to endorse or promote products derived from this software without specific
+ *    prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY
+ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL
+ * THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF
+ * THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 export const MONERO_WORDS: readonly string[] = `abbey abducts ability ablaze abnormal abort abrasive absorb abyss academy aces aching acidic
 acoustic acquire across actress acumen adapt addicted adept adhesive adjust adopt adrenalin

@@ -125,7 +125,7 @@ func TestImplRunner(t *testing.T) {
 	})
 	t.Run("unproven reported as proven", func(t *testing.T) {
 		code, out := runFake(t, "flip", false)
-		want := []string{"bundle_recovered == expect", "binding_unproven → unproven", "parity binding_envelope_sig_id_only_unproven"}
+		want := []string{"bundle_recovered == expect", "binding_unproven → unproven", "parity binding_envelope_sig_id_only_unproven", "parity binding_monero_integrated_addr_unproven"}
 		if code != 1 || strings.Join(fails(out), "|") != strings.Join(want, "|") || !strings.HasSuffix(out, "FAILURES\n") {
 			t.Fatalf("exit %d, fails %v, want %v", code, fails(out), want)
 		}

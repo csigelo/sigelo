@@ -4,12 +4,12 @@
  * `sigelo-offline` — root seed for sigelo × Monero (MONERO.md §2, §4.5). Run it with no network.
  *
  *   sigelo-offline ceremony --net <net> (--recipient <age1pq1…|age1…> | --recipient-file <file>) --out <dir>
- *                           [--keepers N] [--treasury-keeper j] [--human] [--import <file|-> --i-know-this-seed-was-cold]
+ *                           [--keepers N] [--treasury-keeper j] [--human] [--import <file|-> --i-know-this-seed-was-cold] [--lang <l>]
  *   sigelo-offline restore  (--backup <backup.age> --identity <age identity file> | --words <file|-> [--keepers N]
- *                           [--fingerprint fingerprint.txt]) --net <net> [--reveal-all]
- *   sigelo-offline new      [--net <net>]
- *   sigelo-offline derive   <25 words | 64 hex> [--net <net>] [--keepers N] [--reveal-all]
- *   sigelo-offline recover  --genesis <file> <root> [(--agent i | --delegate i) [--keeper j] --n m | --identity-n n | --new-keeper <j|random>]
+ *                           [--fingerprint fingerprint.txt]) --net <net> [--reveal-all] [--lang <l>]
+ *   sigelo-offline new      [--net <net>] [--lang <l>]
+ *   sigelo-offline derive   [- | --words <file|->] [--net <net>] [--keepers N] [--reveal-all] [--lang <l>]
+ *   sigelo-offline recover  --genesis <file> (- | --words <file|-> | --backup … | --restored <f>) [(--agent i | --delegate i) [--keeper j] --n m | --identity-n n | --new-keeper <j|random>]
  *                           [--next-recovery <z…|sha256:…|none>] [--iat <unix>]
  *   sigelo-offline vendor   --n <n> [--words <file|->] [--out <dir>] [--net <net>]
  *   sigelo-offline recover  --vendor --n <n> [--genesis <vendor bundle|genesis>] (- | --words <file|-> | --backup … | --restored <f>)
@@ -31,7 +31,9 @@
  * `recover` signs SPEC §7's recovery rotation from the agent's last honest genesis and prints
  * `{ did, rotation, identity_seed_hex }` — the file `sigelo-agent adopt --rotation` takes. The
  * root comes from the backup (`--backup --identity --net`, decrypted in memory), a `restore
- * --reveal-all` file (`--restored`), `-` (25 words or hex on stdin) or argv words like `derive`.
+ * --reveal-all` file (`--restored`), or `-` / `--words <file|->` (25 words or hex; typed unseen on a
+ * terminal). `derive` reads the root the same way. Neither takes it as arguments: `ps` and shell
+ * history show those, and the history is a file.
  * The recovery secret is used in memory and printed nowhere; the new identity's seed is the
  * one secret in the output, because it is the agent's new key. `--new-keeper` recovers a KEEPER's
  * own DID (INCIDENT.md §5): `--genesis` is the keeper's bundle (`identity.json`, or a bare genesis),
@@ -43,29 +45,36 @@
  * a recovery rotation from the words (src/ceremony.ts `recoverVendor`), for `sigelo-agent adopt
  * --rotation`. Both take the words from a file or stdin only (on a terminal, typed unseen).
  * Warnings go to stderr so `... > handout.json` stays valid JSON.
+ *
+ * `--lang <l>` (de es pt fr it nl ru ja zh eo jbo en; src/mnemonic.ts): the language of the words
+ * printed (`new`, `ceremony --human`) or, as a hint, of the words read (every verb that reads them).
+ * Words are read in any of Monero's twelve languages without it; words two languages decode are
+ * refused, naming both, until `--lang` says which. backup.age keeps its `mnemonic` in English.
  */
 import { readFileSync } from 'node:fs';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { Age, ageBinary, ceremony, checkRecipient, CLASSICAL_RECIPIENT_WARNING, IMPORT_LIABILITY, importRoot, NextKey, openTty, recover, recoverKeeper, recipientFromFile, recoverVendor, restore, restoreWords, roles, vendor } from './ceremony.js';
-import { deriveRoot, newRoot, parseRoot, recoverySeed, roleRecoveryPublicKey, roleRecoverySeed, rootFromMnemonic } from './keys.js';
+import { deriveRoot, mnemonicLanguage, newRoot, parseRoot, recoverySeed, roleRecoveryPublicKey, roleRecoverySeed, rootFromMnemonic } from './keys.js';
 import { Net } from './monero.js';
 import { Bundle, commitmentOf, Genesis, parseBytes, SigeloError, VERSION } from './sigelo.js';
 
 const USAGE = `sigelo-offline — root seed for sigelo × Monero (MONERO.md §2, §4.5)
 
   sigelo-offline ceremony --net <net> (--recipient <age1pq1…|age1…> | --recipient-file <file>) --out <dir>
-                          [--keepers N] [--treasury-keeper j] [--human] [--import <file|-> --i-know-this-seed-was-cold]
+                          [--keepers N] [--treasury-keeper j] [--human] [--import <file|-> --i-know-this-seed-was-cold] [--lang <l>]
       the Owner's age recipient: age1pq1… (post-quantum, age-keygen -pq) or a classical age1… (warned);
       --recipient-file: a file holding it (age-keygen -y owner.key > owner.txt).
       --human: also show the 25 words to the person running it, on /dev/tty only (never stdout);
       refused without a terminal. --import: make the root of existing words, refused unless you
       vouch they were never in a hot wallet.
   sigelo-offline restore  (--backup <backup.age> --identity <file> | --words <file|-> [--keepers N]
-                          [--fingerprint <fingerprint.txt>]) --net <net> [--reveal-all]
+                          [--fingerprint <fingerprint.txt>]) --net <net> [--reveal-all] [--lang <l>]
       --words reads the 25 words from a file or stdin (-); never put them on the command line.
-  sigelo-offline new      [--net <net>]
-  sigelo-offline derive   <25 words | 64 hex> [--net <net>] [--keepers N] [--reveal-all]
-  sigelo-offline recover  --genesis <file> (--backup <f> --identity <f> --net <net> | --restored <f> | - | <25 words>)
+  sigelo-offline new      [--net <net>] [--lang <l>]
+  sigelo-offline derive   [- | --words <file|->] [--net <net>] [--keepers N] [--reveal-all] [--lang <l>]
+      the root (25 words or 64 hex) from a file or stdin (default -; on a terminal typed unseen),
+      never the command line.
+  sigelo-offline recover  --genesis <file> (--backup <f> --identity <f> --net <net> | --restored <f> | - | --words <file|->)
                           [(--agent i | --delegate i) [--keeper j] --n m | --identity-n n | --new-keeper <j|random>]
                           [--next-recovery <z…|sha256:…|none>] [--iat <unix>]
       signs the SPEC §7 recovery rotation from --genesis (the agent's LAST HONEST genesis, or a
@@ -93,7 +102,10 @@ const USAGE = `sigelo-offline — root seed for sigelo × Monero (MONERO.md §2,
       that identity's recovery rotation from --genesis (its last honest one) to a fresh random key;
       prints { did, rotation, identity_seed_hex } for \`sigelo-agent adopt --rotation\`.
 
-<net> is mainnet, stagenet or testnet (default stagenet). Run with networking down.`;
+<net> is mainnet, stagenet or testnet (default stagenet). <l>, the words' language: de es pt fr it nl
+ru ja zh eo jbo en. Printed words are English without it; words read are taken in any of the twelve,
+and words valid in two of them are refused, naming both, until --lang says which. Every verb that
+reads the words takes it. Run with networking down.`;
 
 const die = (msg: string): never => { console.error(msg); process.exit(2); };
 const REVEAL = '\n*** --reveal-all: VAULT KEYS, TREASURY SPEND KEY AND RECOVERY SECRET BELOW ***\n' +
@@ -115,16 +127,17 @@ function parse(cmd: string, args: string[], valued: string[], bools: string[]) {
   const net = f['net'] ?? 'stagenet';
   if (!['mainnet', 'stagenet', 'testnet'].includes(net)) die(`${cmd}: --net must be mainnet, stagenet or testnet, got ${JSON.stringify(net)}`);
   const int = (k: string): number | undefined => (f[k] === undefined ? undefined : /^\d+$/.test(f[k]!) ? Number(f[k]) : die(`${cmd}: --${k} must be a non-negative integer`));
-  return { f, words, net: net as Net, int };
+  if (f['lang'] !== undefined) mnemonicLanguage(f['lang']); // an unknown code is refused before anything is read
+  return { f, words, net: net as Net, int, lang: f['lang'] };
 }
 const age = (): Age => { const a = ageBinary(); return typeof a === 'string' ? die(a) : a; };
 
-function cmdDerive(args: string[]): void {
-  // The mnemonic arrives as 25 argv words unless quoted; parseRoot takes either form.
-  const { f, words, net, int } = parse('derive', args, ['net', 'keepers'], ['reveal-all']);
-  if (words.length === 0) die('derive: pass the root as its 25 words or 64 hex characters');
+async function cmdDerive(args: string[]): Promise<void> {
+  const { f, words, net, int, lang } = parse('derive', args, ['net', 'keepers', 'lang', 'words'], ['reveal-all']);
+  if (words.length > 0 && !(words.length === 1 && words[0] === '-' && f['words'] === undefined)) die(NO_ARGV('derive'));
+  const S = parseRoot(await readWordsUnseen(f['words'] ?? '-'), lang);
   if (f['reveal-all']) console.error(REVEAL);
-  console.log(JSON.stringify(roles(deriveRoot(parseRoot(words.join(' ')), net, 0, int('keepers') ?? 1), net, !!f['reveal-all']), null, 2));
+  try { console.log(JSON.stringify(roles(deriveRoot(S, net, 0, int('keepers') ?? 1), net, !!f['reveal-all']), null, 2)); } finally { S.fill(0); }
 }
 
 /** The 25 words from a file or stdin (`-`); never argv, where `ps` and shell history show them. */
@@ -150,11 +163,11 @@ function readWordsUnseen(src: string): Promise<string> {
 }
 
 async function cmdVendor(args: string[]): Promise<void> {
-  const { f, words, net, int } = parse('vendor', args, ['n', 'words', 'out', 'net'], []);
+  const { f, words, net, int, lang } = parse('vendor', args, ['n', 'words', 'out', 'net', 'lang'], []);
   if (words.length > 0) die('vendor: unexpected argument — the 25 words never go on the command line (ps and shell history show them); pass --words <file> or type them on stdin');
   const n = int('n');
   if (n === undefined) die(`vendor: --n <rotation> is required (0 to mint; the vendor's current rotation to rebuild its file)\n\n${USAGE}`);
-  const S = parseRoot(await readWordsUnseen(f['words'] ?? '-'));
+  const S = parseRoot(await readWordsUnseen(f['words'] ?? '-'), lang);
   const vault = f['net'] === undefined ? undefined : deriveRoot(S, net).vault.address;
   let r: ReturnType<typeof vendor>;
   try { r = vendor({ S, n: n!, out: f['out'] ?? '.' }); } finally { S.fill(0); }
@@ -163,10 +176,11 @@ async function cmdVendor(args: string[]): Promise<void> {
   console.log(JSON.stringify({ ...r, ...(vault !== undefined && { vault }) }, null, 2));
 }
 const NO_ARGV = (cmd: string): string => `${cmd}: unexpected argument — the 25 words never go on the command line (ps and shell history show them); ` +
-  (cmd === 'restore' ? 'pass --words <file> or --words - and type them on stdin' : 'pass --import <file|->');
+  (cmd === 'restore' ? 'pass --words <file> or --words - and type them on stdin'
+    : cmd === 'ceremony' ? 'pass --import <file|->' : 'pass --words <file> or - and type them on stdin');
 
 function cmdCeremony(args: string[]): void {
-  const { f, words, net, int } = parse('ceremony', args, ['net', 'recipient', 'recipient-file', 'out', 'keepers', 'treasury-keeper', 'import'], ['human', 'i-know-this-seed-was-cold']);
+  const { f, words, net, int, lang } = parse('ceremony', args, ['net', 'recipient', 'recipient-file', 'out', 'keepers', 'treasury-keeper', 'import', 'lang'], ['human', 'i-know-this-seed-was-cold']);
   if (words.length > 0) die(NO_ARGV('ceremony'));
   if (!f['net'] || !f['out'] || (f['recipient'] === undefined) === (f['recipient-file'] === undefined)) die(`ceremony: --net, --out and one of --recipient or --recipient-file are required\n\n${USAGE}`);
   // before looking for age: a typo is the likelier mistake
@@ -176,9 +190,9 @@ function cmdCeremony(args: string[]): void {
   // Both refusals before anything is read or written: no terminal, or an import nobody vouched for.
   const opened = f['human'] ? openTty() : undefined;
   const tty = typeof opened === 'string' ? die(opened) : opened;
-  const S = f['import'] === undefined ? undefined : importRoot(() => readWords(f['import']!), !!f['i-know-this-seed-was-cold']);
+  const S = f['import'] === undefined ? undefined : importRoot(() => readWords(f['import']!), !!f['i-know-this-seed-was-cold'], lang);
   if (S !== undefined) console.error(IMPORT_LIABILITY);
-  const r = ceremony({ net, recipient, out: f['out']!, keepers: int('keepers'), treasuryKeeper: int('treasury-keeper'), age: age(), S, tty });
+  const r = ceremony({ net, recipient, out: f['out']!, keepers: int('keepers'), treasuryKeeper: int('treasury-keeper'), age: age(), S, tty, lang });
   S?.fill(0);
   if (classical) console.error(CLASSICAL_RECIPIENT_WARNING); // once the backup exists: a refused run prints only why
   console.error(`ceremony: wrote ${r.files.join(', ')} to ${f['out']}. ${tty ? 'The 25 words went to /dev/tty and nowhere else' : 'S is gone'}; backup.age opens only with the Owner's age identity.\n` +
@@ -188,17 +202,17 @@ function cmdCeremony(args: string[]): void {
 }
 
 function cmdRestore(args: string[]): void {
-  const { f, words, net, int } = parse('restore', args, ['backup', 'identity', 'net', 'words', 'fingerprint', 'keepers'], ['reveal-all']);
+  const { f, words, net, int, lang } = parse('restore', args, ['backup', 'identity', 'net', 'words', 'fingerprint', 'keepers', 'lang'], ['reveal-all']);
   if (words.length > 0) die(NO_ARGV('restore'));
   if (!f['net'] || (f['backup'] === undefined) === (f['words'] === undefined)) die(`restore: --net and exactly one of --backup (with --identity) or --words are required\n\n${USAGE}`);
   const revealAll = !!f['reveal-all'];
   let out: unknown;
   if (f['backup'] !== undefined) {
     if (!f['identity']) die('restore: --backup needs --identity <age identity file>');
-    if (f['fingerprint'] !== undefined || f['keepers'] !== undefined) die('restore: --fingerprint and --keepers go with --words; backup.age carries both');
+    if (f['fingerprint'] !== undefined || f['keepers'] !== undefined || lang !== undefined) die('restore: --fingerprint, --keepers and --lang go with --words; backup.age carries the rest');
     out = restore({ backup: readFileSync(f['backup']!), identity: f['identity']!, net, age: age(), revealAll });
   } else {
-    out = restoreWords({ words: readWords(f['words']!), net, keepers: int('keepers'), revealAll,
+    out = restoreWords({ words: readWords(f['words']!), net, keepers: int('keepers'), revealAll, lang,
       fingerprint: f['fingerprint'] === undefined ? undefined : readFileSync(f['fingerprint']!, 'utf-8') });
     if (f['fingerprint'] === undefined) console.error('restore: no --fingerprint given, so nothing was checked — compare "fingerprint" below with fingerprint.txt');
   }
@@ -206,8 +220,8 @@ function cmdRestore(args: string[]): void {
   console.log(JSON.stringify(out, null, 2));
 }
 
-function cmdNew(net: Net): void {
-  const words = newRoot(), S = rootFromMnemonic(words);
+function cmdNew(net: Net, lang = 'en'): void {
+  const words = newRoot(lang), S = rootFromMnemonic(words, lang), l = mnemonicLanguage(lang);
   console.error('*** sigelo: this root is printed ONCE and never written to disk. ***\n' +
     'It is the only backup of every identity and every wallet below it. Write the 25 words\n' +
     'on paper, off this screen, before closing this terminal. They are a Monero seed (25-word,\n' +
@@ -217,15 +231,16 @@ function cmdNew(net: Net): void {
     'Vault only, never a hot wallet: not a mobile or desktop wallet, not any networked device.\n' +
     'Prefer `sigelo-offline ceremony`, which never shows S to anyone (MONERO.md §4.5).\n');
   console.log(`root_hex  ${bytesToHex(S)}`);
+  console.log(`language  ${l.name} (${l.code})`);
   console.log(`mnemonic  ${words}`);
   console.log(`vault     ${deriveRoot(S, net).vault.address}`);
 }
 
 /** `role <name>`: the named identity's recovery public key, from the words; nothing secret is printed or written. */
 async function cmdRole(args: string[]): Promise<void> {
-  const { f, words } = parse('role', args, ['words'], []);
+  const { f, words, lang } = parse('role', args, ['words', 'lang'], []);
   if (words.length !== 1) die(`role: one name (a relay operator, a group's owner: relay-operator, community); the 25 words never go on the command line, pass --words <file> or type them on stdin\n\n${USAGE}`);
-  const S = parseRoot(await readWordsUnseen(f['words'] ?? '-'));
+  const S = parseRoot(await readWordsUnseen(f['words'] ?? '-'), lang);
   let key: string;
   try { key = roleRecoveryPublicKey(S, words[0]!); } finally { S.fill(0); }
   console.error(`role ${words[0]}: its recovery PUBLIC key. Where the identity's key lives: sigelo-agent init --recovery ${key}\n` +
@@ -264,7 +279,7 @@ async function vendorRoot(f: Record<string, string>, words: string[], net: Net, 
     if (typeof sk !== 'string') die(`${cmd}: ${f['restored']} has no owner_backup.vault.spend_key (the root): the key is derived from it — make the file with \`restore --reveal-all\``);
     return parseRoot(sk!);
   }
-  return parseRoot(await readWordsUnseen(f['words'] ?? '-'));
+  return parseRoot(await readWordsUnseen(f['words'] ?? '-'), f['lang']);
 }
 
 async function cmdRecoverVendor(f: Record<string, string>, words: string[], net: Net, n: number | undefined): Promise<void> {
@@ -282,19 +297,19 @@ async function cmdRecoverVendor(f: Record<string, string>, words: string[], net:
 
 async function cmdRecover(args: string[]): Promise<void> {
   const { f, words, net, int } = parse('recover', args,
-    ['genesis', 'backup', 'identity', 'net', 'restored', 'agent', 'delegate', 'keeper', 'n', 'identity-n', 'next-recovery', 'iat', 'new-keeper', 'words', 'role'], ['vendor']);
+    ['genesis', 'backup', 'identity', 'net', 'restored', 'agent', 'delegate', 'keeper', 'n', 'identity-n', 'next-recovery', 'iat', 'new-keeper', 'words', 'role', 'lang'], ['vendor']);
   if (f['vendor'] && f['role'] !== undefined) die('recover: --vendor or --role, not both');
   if (f['vendor']) return cmdRecoverVendor(f, words, net, int('n'));
   if (f['role'] !== undefined) return cmdRecoverRole(f, words, net, int('iat'));
-  if (f['words'] !== undefined) die('recover: --words goes with --vendor or --role; otherwise pass - and type the root on stdin');
+  if (words.length > 0 && !(words.length === 1 && words[0] === '-' && f['words'] === undefined)) die(NO_ARGV('recover'));
   if (!f['genesis']) die(`recover: --genesis <file> is required — the agent's last honest genesis (SPEC §7.1)\n\n${USAGE}`);
   const g = parseBytes(readFileSync(f['genesis']!)) as (Genesis | Bundle) & { genesis?: Genesis };
   const from = g.typ === 'genesis' ? g : g.genesis ?? die(`recover: ${f['genesis']} holds neither a genesis nor a "genesis" field`);
   const nk = f['new-keeper'];
   if (nk !== undefined && !/^(\d+|random)$/.test(nk)) die('recover: --new-keeper is a keeper index (the next unused j) or random');
   if (nk !== undefined && ['agent', 'delegate', 'keeper', 'n', 'identity-n', 'next-recovery'].some((x) => f[x] !== undefined)) die('recover: --new-keeper names the new key itself; it takes none of --agent, --delegate, --keeper, --n, --identity-n, --next-recovery');
-  const sources = [f['backup'] !== undefined, f['restored'] !== undefined, words.length > 0].filter(Boolean).length;
-  if (sources !== 1) die('recover: give the root exactly one way: --backup/--identity/--net, --restored <file>, - (stdin) or the 25 words');
+  const sources = [f['backup'] !== undefined, f['restored'] !== undefined, words.length > 0 || f['words'] !== undefined].filter(Boolean).length;
+  if (sources !== 1) die('recover: give the root exactly one way: --backup/--identity/--net, --restored <file>, or - / --words <file|-> (the 25 words or hex)');
   let S: Uint8Array | undefined, recoverySecret: Uint8Array | undefined;
   if (f['backup'] !== undefined) {
     if (!f['identity'] || !f['net']) die('recover: --backup needs --identity and --net (restore checks the fingerprint per net)');
@@ -310,7 +325,7 @@ async function cmdRecover(args: string[]): Promise<void> {
       S = parseRoot(sk);
       if (bytesToHex(recoverySeed(S)) !== rec) die('recover: owner_backup.recovery is not the recovery key of owner_backup.vault (S) — the file is not one restore wrote');
     } else recoverySecret = hexToBytes(rec!);
-  } else S = parseRoot(words.length === 1 && words[0] === '-' ? readFileSync(0, 'utf-8').trim() : words.join(' '));
+  } else S = parseRoot(await readWordsUnseen(f['words'] ?? '-'), f['lang']);
   const iat = int('iat') ?? Math.floor(Date.now() / 1000);
   if (nk !== undefined) {
     const bundle: Bundle = g.typ === 'bundle' ? g as Bundle : { v: VERSION, typ: 'bundle', genesis: from as Genesis, rotations: [], bindings: [], attestations: [], issuers: [] };
@@ -339,8 +354,8 @@ const [cmd, ...args] = process.argv.slice(2);
 try {
   if (cmd === 'ceremony') cmdCeremony(args);
   else if (cmd === 'restore') cmdRestore(args);
-  else if (cmd === 'new') cmdNew(parse('new', args, ['net'], []).net);
-  else if (cmd === 'derive') cmdDerive(args);
+  else if (cmd === 'new') { const p = parse('new', args, ['net', 'lang'], []); cmdNew(p.net, p.lang); }
+  else if (cmd === 'derive') await cmdDerive(args);
   else if (cmd === 'recover') await cmdRecover(args);
   else if (cmd === 'vendor') await cmdVendor(args);
   else if (cmd === 'role') await cmdRole(args);

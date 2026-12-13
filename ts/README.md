@@ -71,8 +71,8 @@ sigelo-offline ceremony --net <net> (--recipient <age1pq1…|age1…> | --recipi
 sigelo-offline restore  --backup <dir>/backup.age --identity <age identity file> --net <net> [--reveal-all]
 sigelo-offline restore  --words <file|-> [--keepers N] [--fingerprint <dir>/fingerprint.txt] --net <net> [--reveal-all]
 sigelo-offline new      [--net <net>]
-sigelo-offline derive   <25 words|hex> [--net <net>] [--keepers N] [--reveal-all]
-sigelo-offline recover  --genesis <file> <root> [--agent i [--keeper j] --n m | --identity-n n | --new-keeper <j|random>]
+sigelo-offline derive   [- | --words <file|->] [--net <net>] [--keepers N] [--reveal-all]
+sigelo-offline recover  --genesis <file> (- | --words <file|-> | --backup … | --restored <f>) [--agent i [--keeper j] --n m | --identity-n n | --new-keeper <j|random>]
                         [--next-recovery <z…|sha256:…|none>] [--iat <unix>]
 sigelo-offline vendor   --n <n> [--words <file|->] [--out <dir>] [--net <net>]
 sigelo-offline recover  --vendor --n <n> [--genesis <file>] (- | --words <file|->)

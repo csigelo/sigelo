@@ -3,9 +3,9 @@
 Two things carry versions and move independently: the **wire** (`v` in every signed object,
 SPEC §3.1) and the **packages** (npm, the Go module). The wire moves rarely and loudly.
 
-**Status:** v0.1.24, protocol and apps (SSH-signed tags), a draft pre-release: wire `sigelo/0`
-is not frozen (§1), last changed 2026-10-19; the page, `watch`, tiers, files and enrolment are experimental; the keeper runs
-mainnet with small amounts; no outside review yet. On npm: `sigelo` and the seven apps, 0.1.24; v0.1.0 was never on npm.
+**Status:** the sigelo library (npm `sigelo`) 0.1.25, apps 0.1.26, draft pre-releases: wire `sigelo/0`
+is not frozen (§1); its 30-day count restarts at the next library release (CHANGELOG `wire:`); the page, `watch`, tiers,
+files and enrolment are experimental; the keeper runs mainnet with small amounts; no outside review yet.
 
 | Layer | Version |
 |---|---|
@@ -56,7 +56,7 @@ for a rule the spec already states, provided both shipped implementations pass i
 
 `test-vectors.json` is versioned with the wire, not the packages. Its `spec` field names the
 wire (`"sigelo v0.1 (wire sigelo/0)"`). Every release records its SHA-256 in `SHA256SUMS`. After the freeze the file only grows, under §1's rule; nothing in it is edited.
-It is regenerated from documented seeds by `ts/src/gen_vectors.ts`, and CI diffs the result.
+CI regenerates it from documented seeds (`ts/src/gen_vectors.ts`) and diffs.
 
 ## 4. Packages
 

@@ -6,7 +6,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export const V = 'sigelo-pass/0', COOKIE = 'sigelo_pass', OPERATOR_CTX = 'sigelo-relay/operator';
 export const HINT_PATH = '/.well-known/sigelo-pass';
-const DID_RE = /^did:sigelo:z[1-9A-HJ-NP-Za-km-z]{40,50}$/;
+// SPEC §12.1: sigelo-id = "z" 32*44base58-char (32 digits: the all-zero digest).
+const DID_RE = /^did:sigelo:z[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 /** The site's secret, at least 32 bytes: a string (its UTF-8 bytes) or a Buffer. */
 export function secretOf(s) {
@@ -21,7 +22,7 @@ export const mint = (secret, ctx, did, exp) => `sp0.${did}.${exp}.${mac(secret, 
 
 /** { did, exp } for a value this site minted for ctx and not yet expired; else null. ttl bounds exp from above. */
 export function check(secret, ctx, value, now = Math.floor(Date.now() / 1000), ttl = 86400) {
-  const m = typeof value === 'string' && /^sp0\.(did:sigelo:z[1-9A-HJ-NP-Za-km-z]{40,50})\.(\d{1,12})\.([\w-]{43})$/.exec(value);
+  const m = typeof value === 'string' && /^sp0\.(did:sigelo:z[1-9A-HJ-NP-Za-km-z]{32,44})\.(\d{1,12})\.([\w-]{43})$/.exec(value);
   if (!m) return null;
   const [, did, e, sig] = m, exp = Number(e), want = Buffer.from(mac(secret, ctx, did, exp));
   if (!timingSafeEqual(Buffer.from(sig), want)) return null;

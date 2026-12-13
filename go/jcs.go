@@ -31,6 +31,12 @@ const MaxInt = 1<<53 - 1
 // package. A bounded verifier has to bound depth, and ts/src/jcs.ts bounds it at the same place.
 const MaxDepth = 512
 
+// MaxBodyDepth is the deepest a SIGNED body may nest on its own (SPEC §3). In a bundle a body sits
+// at level 4 (bundle > array > envelope > body), so 509 is what fits in a MaxDepth document: a
+// library that signed a deeper body would make an item no conforming parser reads in any bundle.
+// MAX_BODY_DEPTH in ts/src/jcs.ts.
+const MaxBodyDepth = 509
+
 // Object is a JSON object that remembers member order, so error messages and the order of
 // checks match ts/ (which iterates in insertion order). JCS output is sorted regardless.
 type Object []Member
@@ -139,9 +145,12 @@ func str(s string) string {
 // Canonicalize returns the JCS bytes of v. It fails on a Number (float or out of range), a lone
 // surrogate or invalid UTF-8 in any string or key, a "__proto__" key, or a Go type that is not
 // one of nil, bool, string, int64, int, []any, Object.
-func Canonicalize(v any) ([]byte, error) {
+func Canonicalize(v any) ([]byte, error) { return canonicalize(v, MaxDepth) }
+
+// canonicalize is Canonicalize with a lower depth bound (SigningInput: MaxBodyDepth).
+func canonicalize(v any, limit int) ([]byte, error) {
 	var b strings.Builder
-	if err := ser(&b, v, true, 0); err != nil {
+	if err := ser(&b, v, true, 0, limit); err != nil {
 		return nil, err
 	}
 	return []byte(b.String()), nil
@@ -150,16 +159,16 @@ func Canonicalize(v any) ([]byte, error) {
 // stringify is JSON.stringify for error messages: member order kept, never fails.
 func stringify(v any) string {
 	var b strings.Builder
-	ser(&b, v, false, 0)
+	ser(&b, v, false, 0, MaxDepth)
 	return b.String()
 }
 
 // ser writes v, which sits inside `depth` containers.
-func ser(b *strings.Builder, v any, canon bool, depth int) error {
+func ser(b *strings.Builder, v any, canon bool, depth, limit int) error {
 	switch v.(type) {
 	case []any, Object:
-		if depth++; depth > MaxDepth { // a value no conforming Parse returns (SPEC §3)
-			return JcsError(fmt.Sprintf("nesting deeper than %d", MaxDepth))
+		if depth++; depth > limit { // a value no conforming Parse returns, or (a body) no bundle carries (SPEC §3)
+			return JcsError(fmt.Sprintf("nesting deeper than %d", limit))
 		}
 	}
 	switch x := v.(type) {
@@ -168,7 +177,7 @@ func ser(b *strings.Builder, v any, canon bool, depth int) error {
 	case bool:
 		b.WriteString(strconv.FormatBool(x))
 	case int:
-		return ser(b, int64(x), canon, depth)
+		return ser(b, int64(x), canon, depth, limit)
 	case int64:
 		if canon && (x > MaxInt || x < -MaxInt) {
 			return JcsError(fmt.Sprintf("integer outside +-2^53-1: %d", x))
@@ -197,7 +206,7 @@ func ser(b *strings.Builder, v any, canon bool, depth int) error {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			if err := ser(b, e, canon, depth); err != nil {
+			if err := ser(b, e, canon, depth, limit); err != nil {
 				return err
 			}
 		}
@@ -205,8 +214,21 @@ func ser(b *strings.Builder, v any, canon bool, depth int) error {
 	case Object:
 		ms := x
 		if canon { // RFC 8785 §3.2.3: sort by UTF-16 code unit, NOT by code point or UTF-8 byte
-			ms = slices.Clone(x)
-			slices.SortStableFunc(ms, func(p, q Member) int { return slices.Compare(units(p.Key), units(q.Key)) })
+			// Each key's units once, not per comparison: 50 000 keys sharing a 200-character prefix
+			// took 4.4 s here against 2 s in ts (fuzz/bounds.mjs).
+			type keyed struct {
+				u []uint16
+				m Member
+			}
+			ks := make([]keyed, len(x))
+			for i, m := range x {
+				ks[i] = keyed{units(m.Key), m}
+			}
+			slices.SortStableFunc(ks, func(p, q keyed) int { return slices.Compare(p.u, q.u) })
+			ms = make(Object, len(ks))
+			for i := range ks {
+				ms[i] = ks[i].m
+			}
 		}
 		b.WriteByte('{')
 		for i, m := range ms {
@@ -224,7 +246,7 @@ func ser(b *strings.Builder, v any, canon bool, depth int) error {
 			}
 			b.WriteString(str(m.Key))
 			b.WriteByte(':')
-			if err := ser(b, m.Value, canon, depth); err != nil {
+			if err := ser(b, m.Value, canon, depth, limit); err != nil {
 				return err
 			}
 		}
@@ -235,8 +257,8 @@ func ser(b *strings.Builder, v any, canon bool, depth int) error {
 	return nil
 }
 
-// Parse reads JSON text, rejecting duplicate keys at any depth, the key "__proto__" and invalid
-// UTF-8 in the text: those make the text ambiguous, so they fail the whole document. A number
+// Parse reads JSON text, rejecting invalid UTF-8 anywhere in it ("invalid UTF-8 in document", as
+// ts's parseBytes), duplicate keys at any depth and the key "__proto__": those make the text ambiguous, so they fail the whole document. A number
 // literal that is not an integer in ±2^53−1 (including "1.0" and "1e2": the signer's bytes are
 // not recoverable from them) and a `\ud800` escape are NOT parse errors: they are kept, as a
 // Number and as WTF-8, and rejected by Canonicalize, so they discard only the item that
@@ -246,6 +268,14 @@ func Parse(text []byte) (any, error) { return parse(text, true) }
 // parse with strict=false is the loader for data ABOUT bodies (test-vectors.json), which must
 // be able to carry "__proto__" keys: those survive as values for Canonicalize to refuse.
 func parse(text []byte, strict bool) (any, error) {
+	// SPEC §3: a document that is not valid UTF-8 is rejected whole, before anything is read from
+	// it, with the reason ts/src/jcs.ts parseBytes gives (its fatal decode runs before its parser).
+	// Checked here first, not where the parser meets the bad byte: outside a string that was a
+	// token error ("unexpected token byte 0xff", or a syntax error earlier in the text), so the
+	// same bytes had two reasons (fuzz/, seed 2).
+	if !utf8.Valid(text) {
+		return nil, JcsError("invalid UTF-8 in document")
+	}
 	p := &parser{s: text, strict: strict}
 	v, err := p.value()
 	if err == nil {
@@ -383,7 +413,20 @@ func (p *parser) value() (any, error) {
 	if p.i >= len(p.s) {
 		return nil, p.fail("unexpected end of input")
 	}
-	return nil, p.fail("unexpected token " + strconv.Quote(string(p.s[p.i:p.i+1])))
+	return nil, p.fail("unexpected token " + p.tok())
+}
+
+// tok names the character at p.i as ts/src/jcs.ts does: printable ASCII quoted, anything else (a
+// BOM, a control character, non-ASCII) as its code point, U+FEFF; a byte that is no UTF-8 as itself.
+func (p *parser) tok() string {
+	r, n := utf8.DecodeRune(p.s[p.i:])
+	switch {
+	case r >= 0x20 && r <= 0x7e:
+		return strconv.Quote(string(r))
+	case r == utf8.RuneError && n <= 1:
+		return fmt.Sprintf("byte 0x%02x", p.s[p.i])
+	}
+	return fmt.Sprintf("U+%04X", r)
 }
 
 func (p *parser) number() (any, error) {
@@ -469,7 +512,7 @@ func (p *parser) string() (string, error) {
 		case c >= 0x80:
 			r, n := utf8.DecodeRune(p.s[p.i:])
 			if r == utf8.RuneError && n <= 1 {
-				return "", p.fail("invalid UTF-8 in string") // RFC 8259 §8.1: JSON text is UTF-8
+				return "", p.fail("invalid UTF-8 in string") // unreachable from parse, which checks the whole text first
 			}
 			b = append(b, p.s[p.i:p.i+n]...)
 			p.i += n
@@ -486,7 +529,14 @@ func (p *parser) string() (string, error) {
 			}
 			if e != 'u' {
 				p.i--
-				return "", p.fail(fmt.Sprintf(`bad escape \%c`, e))
+				// Named as ts/src/jcs.ts names it: the whole character after the backslash, or
+				// <end>. %c of the byte printed "\Ã" for "\é" and a NUL at the end (fuzz/).
+				name := "<end>"
+				if p.i < len(p.s) {
+					r, _ := utf8.DecodeRune(p.s[p.i:])
+					name = string(r)
+				}
+				return "", p.fail(`bad escape \` + name)
 			}
 			r, ok := p.hex4()
 			if !ok {

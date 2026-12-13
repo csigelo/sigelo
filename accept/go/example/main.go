@@ -5,9 +5,11 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 
+	"github.com/csigelo/sigelo/go"
 	accept "sigelo-accept"
 )
 
@@ -20,8 +22,16 @@ func main() {
 			Challenge, Bundle json.RawMessage
 			DID, Sig          string
 		}
-		json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&in)
-		if res, err := accept.Accept(in.Challenge, in.DID, in.Sig, in.Bundle); err != nil {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
+		if err == nil { // SPEC §3: the text read strictly first (a duplicate key anywhere refuses it); the bundle goes on as its raw bytes
+			_, err = sigelo.Parse(body)
+		}
+		if err == nil {
+			err = json.Unmarshal(body, &in)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusUnauthorized)
+		} else if res, err := accept.Accept(in.Challenge, in.DID, in.Sig, in.Bundle); err != nil {
 			http.Error(w, err.Error(), http.StatusUnauthorized)
 		} else {
 			json.NewEncoder(w).Encode(map[string]string{"did": res.DID}) // put res.DID in your session

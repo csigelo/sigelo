@@ -85,7 +85,7 @@ const cases = [], inexpressible = [];
 const add = (c) => cases.push({ now: NOW, ...c });
 
 // ---- positive: the bundles with a full §9.1 expectation
-for (const n of ['bundle', 'bundle_minimal', 'bundle_recovered', 'bundle_retired_recovery_at_genesis', 'bundle_retired_recovery_later_iat', 'bundle_recovery_null_commitment']) add({ group: 'positive', name: `${n} == expect`, bundle: P[n].bundle, now: P[n].now, kind: 'result', expect: P[n].expect });
+for (const n of ['bundle', 'bundle_minimal', 'bundle_recovered', 'bundle_retired_recovery_at_genesis', 'bundle_retired_recovery_later_iat', 'bundle_recovery_null_commitment', 'rotation_recovery_iat_far_apart']) add({ group: 'positive', name: `${n} == expect`, bundle: P[n].bundle, now: P[n].now, kind: 'result', expect: P[n].expect });
 
 // ---- positive: genesis → DID (§4)
 for (const n of ['genesis', 'world_genesis', 'member_genesis'])

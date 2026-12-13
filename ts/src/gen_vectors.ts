@@ -25,7 +25,7 @@
  */
 import * as ed from '@noble/ed25519';
 import { Point } from '@noble/ed25519';
-import { sha256 } from '@noble/hashes/sha2.js';
+import { sha256, sha512 } from '@noble/hashes/sha2.js';
 import { bytesToHex, concatBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { writeFileSync } from 'node:fs';
 import { canonicalize, JcsError } from './jcs.js';
@@ -429,6 +429,20 @@ P.bundle_recovery_null_commitment = {
     'The walk continues as if it were absent: the chain is [dm] and the bundle verifies.',
 };
 
+// §7.1 at one node, two valid recovery rotations with iat 0 and 2^32, the earlier listed first.
+// The later iat wins. An implementation that orders by a 32-bit difference sees them as equal and
+// keeps the first listed: the chain must be [d0, d2], never [d0, d1].
+const rFar0 = { v: V, typ: 'rotation', id: d0, next: d1, iat: 0, reason: 'recovery', recovery_key: key('recovery') };
+const rFar1 = { v: V, typ: 'rotation', id: d0, next: d2, iat: 2 ** 32, reason: 'recovery', recovery_key: key('recovery') };
+P.rotation_recovery_iat_far_apart = {
+  now: NOW,
+  bundle: { v: V, typ: 'bundle', genesis: g0, rotations: [rotEnv(rFar0, 'recovery', g1), rotEnv(rFar1, 'recovery', g2)].map((e) => pick(e, ENVELOPE)),
+    bindings: [], attestations: [], issuers: [] },
+  expect: { did: d2, chain: [d0, d2], recovery: rec2, attestations: {}, bindings: [], rejected: { attestations: 0, bindings: 0 } },
+  note: 'SPEC §7.3 step 2: two valid recovery rotations at d0, iat 0 (listed first) and 4294967296. The latest iat wins: the chain is ' +
+    '[d0, d2]. Compare iat as integers up to 2^53-1; a difference truncated to 32 bits calls them equal and picks the first listed.',
+};
+
 // ================================================================ NEGATIVE
 
 const bad = clone(att); bad.claims.posts = 999999;
@@ -626,6 +640,16 @@ N.proto_key = {
     'that assigns it swaps the prototype instead of adding a key',
 };
 
+// §3: a signed body nests at most 509 levels on its own, so a bundle carrying it (body at level 4)
+// stays within 512. claims {deep: k arrays} puts the body at 2 + k: 508 arrays is 510. As text,
+// because this file is a JSON document with its own 512 bound.
+const body510 = { ...att, claims: { deep: JSON.parse('['.repeat(508) + ']'.repeat(508)) } };
+N.attestation_body_depth_510_refused_at_sign = {
+  raw: JSON.stringify(body510), reject: 'nesting deeper than 509',
+  expect: 'REJECT at sign (§3): the body nests 510 levels on its own. Signing refuses it, and a signature over it fails: ' +
+    'in any bundle it would sit at level 4 and take the document past 512 (raw_fatal_depth_513_in_claims). 509 still signs (raw_depth_512_in_claims).',
+};
+
 // ---------------------------------------------------------------- parity
 // Malformed objects fed to both verifiers, which must reach the SAME outcome. Every case is a
 // whole bundle through verify(): `expect` is either {reject: substring} (fatal) or the
@@ -799,6 +823,40 @@ const bT2 = { ...bx, addr: encodeAddress({ net: 'mainnet', kind: 'standard', spe
 const bT2b = { ...bx, addr: encodeAddress({ net: 'mainnet', kind: 'standard', spend: identity, view: mk.A }), nonce: nonce('7a') };
 C.monero_view_key_small_order = [bnd([{ body: bT2, sig_id: sig('agent', bT2), sig_addr: forge(bT2, mk.B, order4, 'view', 4) }]), discB];
 C.monero_spend_key_identity = [bnd([{ body: bT2b, sig_id: sig('agent', bT2b), sig_addr: forge(bT2b, identity, mk.A, 'spend', 1) }]), discB];
+// §2 Ed25519, exactly (audit of 2026-12-13): canonical A and R, A not of small order, S < l, and the
+// COFACTORED equation over the bytes as presented. The accepted cases are signatures only their signer
+// can make that a cofactorless library (Go crypto/ed25519, libsodium) refuses, so a port on its
+// platform's default verifier passes every other vector and still splits from ts and go/: the fork
+// case is a rejection here and one followed rotation there.
+const scalarOf = (n: string): bigint => { const h = sha512(K[n]!).slice(0, 32); h[0]! &= 248; h[31]! &= 127; h[31]! |= 64; return mod(leNum(h)); };
+const T8 = Point.fromBytes(hex('26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05'), false); // a point of order 8
+if (T8.is0() || T8.multiply(4n, false).is0() || !T8.multiply(8n, false).is0()) throw new Error('T8 is not of order 8');
+/** R ‖ S over `body` by secret scalar `a` under public key bytes `A`, nonce `r`; `R` and `S` overridable. */
+const edSig = (A: Uint8Array, a: bigint, body: unknown, r: bigint, o: { R?: Uint8Array; S?: (k: bigint) => bigint } = {}): string => {
+  const R = o.R ?? Point.BASE.multiply(r).toBytes(), k = mod(leNum(sha512(concatBytes(R, A, signingInput(body)))));
+  return mb(concatBytes(R, leBytes(o.S ? o.S(k) : mod(r + k * a))));
+};
+const aW = scalarOf('world'), AW = ed.getPublicKey(K.world!);
+const edA = (sigOf: (body: J) => string): J => ({ body: att, sig: sigOf(att) });
+C.ed25519_small_order_R_accepted = [bnd([], [edA((x) => edSig(AW, aW, x, 0n, { R: T8.toBytes(), S: (k) => mod(k * aW) }))]), counts([], 1, 0, 0)];
+C.ed25519_mixed_order_R_accepted = [bnd([], [edA((x) => edSig(AW, aW, x, 7n, { R: Point.BASE.multiply(7n).add(T8).toBytes() }))]), counts([], 1, 0, 0)];
+C.ed25519_s_plus_l_discarded = [bnd([], [envA(), edA((x) => edSig(AW, aW, x, 7n, { S: (k) => mod(7n + k * aW) + L }))]), counts([], 1, 1, 0)];
+C.ed25519_R_y_ge_p_discarded = [bnd([], [envA(), edA((x) => edSig(AW, aW, x, 0n, { R: leBytes(1n + 2n ** 255n - 19n), S: (k) => mod(k * aW) }))]), counts([], 1, 1, 0)];
+C.ed25519_R_x0_sign_bit_discarded = [bnd([], [envA(), edA((x) => edSig(AW, aW, x, 0n, { R: leBytes(1n + 2n ** 255n), S: (k) => mod(k * aW) }))]), counts([], 1, 1, 0)];
+{ // an issuer key aW·B + T8: a valid key (§2: a torsion component, not small order), and the signature's k is not 0 mod 8
+  const AM = Point.BASE.multiply(aW).add(T8).toBytes(), gT = { ...gw, key: mkKey(AM), nonce: nonce('f3') }, bT = { ...att, iss: did(gT) };
+  let r = 1n;
+  while (mod(leNum(sha512(concatBytes(Point.BASE.multiply(r).toBytes(), AM, signingInput(bT))))) % 8n === 0n) r++;
+  C.ed25519_mixed_order_issuer_key_accepted = [bnd([], [{ body: bT, sig: edSig(AM, aW, bT, r) }], { issuers: [gT] }), counts([], 1, 0, 0)];
+}
+{ // two voluntary rotations at d0, the second signed with a mixed-order R: a fork to a cofactored verifier
+  const gF = genesis('agent3', rec1, '2026-10-02T00:00:00Z', 'f4'), bF = { ...RV.body, next: did(gF), iat: RV.body.iat + 1 };
+  const second = { body: bF, sig: edSig(ed.getPublicKey(K.agent!), scalarOf('agent'), bF, 11n, { R: Point.BASE.multiply(11n).add(T8).toBytes() }), sig_next: sig('agent3', bF), next_genesis: gF };
+  C.fatal_fork_one_signature_cofactored_only = [bnd([], [], { rotations: [pick(RV, ENVELOPE), second] }), { reject: 'chain: fork at' }];
+}
+// §6.2: a monero `addr` is checked by its proof only. Without `sig_addr` the binding is an unproven
+// claim whatever `addr` spells, the integrated form included; with one, the integrated form is discarded.
+{ const bi = { ...bxi, nonce: nonce('c9') }; C.binding_monero_integrated_addr_unproven = [bnd([{ body: bi, sig_id: sig('agent', bi) }]), counts(['unproven'], 0, 0, 0)]; }
 // A lone surrogate cannot be written to this UTF-8 file raw: such a case travels as escaped JSON text in `raw`.
 const kase = (bd: J, e: J): J => (hasLoneSurrogate(bd) ? { raw: pyDumps(bd), expect: e } : { bundle: bd, expect: e });
 // Bundle TEXT (`raw`), read with the strict parser. A duplicate key makes the text ambiguous, so
@@ -809,6 +867,19 @@ RAW.raw_binding_good_and_float = [pyDumps(bnd([envB(), envB({ iat: T0 + 0.5 })])
 RAW.raw_attestation_good_and_int_out_of_range = [pyDumps(bnd([], [envA(), envA({ claims: { big: 2 ** 53 } })])), counts([], 1, 1, 0)];
 RAW.raw_fatal_rotation_iat_float = [pyDumps(bnd([], [], { rotations: [{ ...pick(RV, ENVELOPE), body: { ...RV.body, iat: T0 + 0.5 } }] })),
   { reject: 'bundle: non-integer number' }];
+// §3: a number literal with a fraction or exponent is malformed where it sits even when its
+// value is an integer ("1.0", "1e2"): a verifier reads the text, never a parsed value. Fatal in a
+// rotation; in an attestation it sinks only that item. A JSON.parse-based verifier gets these wrong.
+const splice = (name: string, text: string, from: string, to: string): string => {
+  if (text.split(from).length !== 2) throw new Error(`${name}: splice point not unique`);
+  return text.replace(from, to);
+};
+const rvText = pyDumps(bnd([], [], { rotations: [pick(RV, ENVELOPE)] })), rvIat = `"iat":${RV.body.iat}`;
+RAW.raw_fatal_rotation_iat_fraction_zero = [splice('raw_fatal_rotation_iat_fraction_zero', rvText, rvIat, `${rvIat}.0`), { reject: 'bundle: non-integer number' }];
+RAW.raw_fatal_rotation_iat_exponent = [splice('raw_fatal_rotation_iat_exponent', rvText, rvIat, `"iat":${RV.body.iat / 100}e2`), { reject: 'bundle: non-integer number' }];
+const aIat = `"iat":${T0 + 100}`, aText = pyDumps(bnd([], [envA(), envA({ iat: T0 + 100 })]));
+RAW.raw_attestation_good_and_iat_fraction_zero = [splice('raw_attestation_good_and_iat_fraction_zero', aText, aIat, `${aIat}.0`), counts([], 1, 1, 0)];
+RAW.raw_attestation_good_and_iat_exponent = [splice('raw_attestation_good_and_iat_exponent', aText, aIat, `"iat":${(T0 + 100) / 100}e2`), counts([], 1, 1, 0)];
 const dupText = pyDumps(bnd([], [envA(), envA({ claims: { posts: 1 } })]));
 if (dupText.split('"claims":{"posts":1}').length !== 2) throw new Error('raw_fatal_attestation_duplicate_key: splice point not unique');
 RAW.raw_fatal_attestation_duplicate_key = [dupText.replace('"claims":{"posts":1}', '"claims":{"posts":1,"posts":2}'), { reject: 'duplicate key' }];
@@ -826,6 +897,32 @@ const ncKey = pyDumps(bnd([], [envA({ claims: { '\u{10ffff}': 1 } })]));
 RAW.raw_fatal_noncharacter_astral_in_claims_key = [ncKey, { reject: `noncharacter U+10FFFF in string at offset ${ncKey.indexOf('"\\udbff\\udfff"')}` }];
 const deepText = pyDumps(bnd([], [envA({ claims: { deep: nested(508) } })])); // ASCII: offset = index
 RAW.raw_fatal_depth_513_in_claims = [deepText, { reject: `nesting deeper than 512 at offset ${deepText.indexOf('"deep":') + '"deep":'.length + 507}` }];
+// §3: a bad escape is a parse error, fatal, naming the whole character after the backslash, or
+// <end> where the text stops there. go/jcs.go named only its first byte ("\Ã" for "\é") and a NUL
+// for the end, and ts an astral character's high surrogate alone (fuzz/, 2026-12-13). The texts
+// are ASCII up to the backslash, so each offset is an index.
+const escText = pyDumps(bnd([], [envA({ claims: { x: 'ESC' } })])), escAt = escText.indexOf('"ESC"') + 2;
+RAW.raw_fatal_bad_escape_non_ascii = [splice('raw_fatal_bad_escape_non_ascii', escText, '"ESC"', '"\\\u00e9"'), { reject: `bad escape \\\u00e9 at offset ${escAt}` }];
+RAW.raw_fatal_bad_escape_astral = [splice('raw_fatal_bad_escape_astral', escText, '"ESC"', '"\\\u{1F600}"'), { reject: `bad escape \\\u{1F600} at offset ${escAt}` }];
+RAW.raw_fatal_bad_escape_at_end = [escText.slice(0, escAt - 1) + '\\', { reject: `bad escape \\<end> at offset ${escAt}` }];
+// Reasons name keys in JCS order (UTF-16 code units), never in a language's own: JavaScript lists
+// integer-like keys ("0") first, Go keeps text order. As text, so the file keeps "x" before "0".
+const bText = pyDumps(bnd());
+RAW.raw_fatal_bundle_unknown_fields_jcs_order = [splice('raw_fatal_bundle_unknown_fields_jcs_order', bText, '{"v":"sigelo/0","typ":"bundle"', '{"x":1,"0":2,"v":"sigelo/0","typ":"bundle"'),
+  { reject: 'bundle: unknown field "0"' }];
+RAW.raw_fatal_genesis_v_object_jcs_order = [splice('raw_fatal_genesis_v_object_jcs_order', bText, '"genesis":{"v":"sigelo/0"', '"genesis":{"v":{"b":1,"1":2}'),
+  { reject: 'genesis: unknown v {"1":2,"b":1}' }];
+// The same order for a rotation's envelope (envelope(), not structure()): "0" before "x", whatever the text's order.
+RAW.raw_fatal_rotation_envelope_unknown_fields_jcs_order = [splice('raw_fatal_rotation_envelope_unknown_fields_jcs_order', pyDumps(bnd([], [], { rotations: [pick(RV, ENVELOPE)] })),
+  '"rotations":[{"body":', '"rotations":[{"x":1,"0":2,"body":'), { reject: 'rotation: unknown envelope field "0"' }];
+// §9 step 2 (wire change of 2026-12-13): at most 1024 rotations, fatal before any is read. Built
+// small: one rotation from the member's DID (not in the chain, so never a candidate and never
+// signature-checked) to the world's genesis, `sig` and `sig_next` "z1", repeated. Without the cap
+// both bundles verify; with it the 1025th entry rejects the bundle.
+const orphan = { body: { v: V, typ: 'rotation', id: dm, next: dw, iat: 0, reason: 'voluntary' }, sig: 'z1', sig_next: 'z1', next_genesis: gw };
+const rotationsText = (n: number): string => pyDumps(bnd([], [], { rotations: Array.from({ length: n }, () => orphan) }));
+RAW.raw_rotations_1024 = [rotationsText(1024), counts([], 0, 0, 0)];
+RAW.raw_fatal_rotations_1025 = [rotationsText(1025), { reject: 'rotations: more than 1024' }];
 N.parity = {
   now: NOW, cases: {
     ...Object.fromEntries(Object.entries(C).map(([k, [bd, e]]) => [k, kase(bd, e)])),
@@ -835,6 +932,12 @@ N.parity = {
     '`expect.reject` in the message (a `raw` text the strict parser refuses counts as raising), or returns bindings whose proofs are `expect.proofs`, `expect.attestations` ' +
     'accepted attestations, and `expect.rejected`. Signatures are valid wherever the body can be signed at all.',
 };
+
+for (const k of ['raw_rotations_1024', 'raw_fatal_rotations_1025']) {
+  N.parity.cases[k].note = 'Built as the generator does: the genesis vector, one rotation {id: member DID, next: world DID, iat 0, voluntary; sig and sig_next "z1"; next_genesis the world genesis} ' +
+    `repeated ${k.endsWith('1024') ? 1024 : 1025} times, no other item. The rotation is never a candidate (its id is not in the chain). SPEC §9 step 2: at most 1024 rotations, ` +
+    (k.endsWith('1024') ? 'so this verifies (chain of one).' : 'so this is REJECT `rotations: more than 1024`, before any rotation is read.');
+}
 
 // ---------------------------------------------------------------- key derivation (MONERO.md §2)
 // A delegate's seed and an enrolled worker's under the same keeper root K_1 (the treasury

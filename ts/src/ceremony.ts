@@ -10,7 +10,8 @@
  * be empty or absent):
  *
  *   backup.age        age -r <Owner> over { v, mnemonic, created, keepers, public }   0600
- *                     (v "sigelo-root/2": `mnemonic` is S as Monero's 25 words)
+ *                     (v "sigelo-root/2": `mnemonic` is S as Monero's 25 words, always in English
+ *                     whatever --lang showed the human: the format is unchanged; restore reads any language)
  *   fingerprint.txt   JCS(public) + "\n" — §4.5's "plaintext copy of public"          0644
  *   keeper-<j>.json   one per keeper: K_j and what that keeper needs to start, and     0600
  *                     `created` (the UTC day, YYYY-MM-DD): the restore height's floor for its wallet
@@ -34,9 +35,9 @@ import * as ed from '@noble/ed25519';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { canonicalize } from './jcs.js';
-import { agentIdentitySeed, delegateIdentitySeed, deriveRoot, identitySeed, keeperRoot, mnemonicFromRoot, newRoot, recoverySeed, rootFromMnemonic, vendorRecoveryCommitment, vendorRecoverySeed, vendorSeed } from './keys.js';
+import { agentIdentitySeed, delegateIdentitySeed, deriveRoot, identitySeed, keeperRoot, mnemonicFromRoot, mnemonicLanguage, newRoot, recoverySeed, rootFromMnemonic, vendorRecoveryCommitment, vendorRecoverySeed, vendorSeed } from './keys.js';
 import { decodeAddress, Net } from './monero.js';
-import { Bundle, did, encodeKey, Genesis, Identity, keygen, rotate, Rotation, SigeloError, structure, verify, VERSION } from './sigelo.js';
+import { Bundle, commitmentOf, did, encodeKey, Genesis, Identity, keygen, rotate, Rotation, SigeloError, structure, verify, verifySig, VERSION } from './sigelo.js';
 
 /** The age step. `encrypt` takes the recipient, `decrypt` a path to an identity file. */
 export interface Age { encrypt(recipient: string, plaintext: Uint8Array): Uint8Array; decrypt(identity: string, ciphertext: Uint8Array): Uint8Array }
@@ -115,15 +116,15 @@ export function openTty(path = '/dev/tty'): Tty | string {
   return (text) => { writeSync(fd, text); };
 }
 
-/** The --human screen. "Vault only, never a hot wallet" is the rule in one line. */
-function humanScreen(words: string, vault: string): string {
-  const w = words.split(' ');
+/** The --human screen. "Vault only, never a hot wallet" is the rule in one line. The language is named above the words. */
+function humanScreen(words: string, vault: string, lang: string): string {
+  const w = words.split(' '), l = mnemonicLanguage(lang);
   const rows = [0, 5, 10, 15, 20].map((i) => w.slice(i, i + 5).map((x, k) => `${String(i + k + 1).padStart(2)} ${x.padEnd(13)}`).join('').trimEnd());
   return ['', '*** sigelo root: the 25 words, shown once, on this terminal only ***',
     'Write them on paper now. They are the vault\'s Monero seed and the root of every identity,',
     'keeper and wallet below it; backup.age holds the same words for the Owner\'s age key.',
     'Vault only, never a hot wallet: never type them into a mobile or desktop wallet or any networked device.',
-    '', ...rows, '', `vault address  ${vault}`,
+    '', `The words are in ${l.name} (${l.code}). Write the language on the paper too.`, '', ...rows, '', `vault address  ${vault}`,
     'Then clear this terminal\'s scrollback (and stop any recording of it).', '', ''].join('\n');
 }
 
@@ -135,17 +136,18 @@ export const IMPORT_LIABILITY = 'ceremony: --i-know-this-seed-was-cold: you vouc
   'from that device holds the vault, the treasury, the allowance, every keeper root, every identity and the recovery key, and no rotation takes that back — ' +
   'only moving every coin to a new root does (MONERO.md §4.6).';
 
-/** An existing root for the ceremony, refused unless `cold`. `read` runs only once allowed, so a refused import never reads the words. */
-export function importRoot(read: () => string, cold: boolean): Uint8Array {
+/** An existing root for the ceremony, refused unless `cold`. `read` runs only once allowed, so a refused import never reads the words. `lang`: their language, as a hint. */
+export function importRoot(read: () => string, cold: boolean, lang?: string): Uint8Array {
   if (!cold) throw new SigeloError(IMPORT_REFUSED);
-  return rootFromMnemonic(read());
+  return rootFromMnemonic(read(), lang);
 }
 
-export interface CeremonyOpts { net: Net; recipient: string; out: string; keepers?: number; treasuryKeeper?: number; age: Age; created?: number; S?: Uint8Array; tty?: Tty }
+/** `lang`: the language the human is shown the words in (default English); backup.age's `mnemonic` stays English. */
+export interface CeremonyOpts { net: Net; recipient: string; out: string; keepers?: number; treasuryKeeper?: number; age: Age; created?: number; S?: Uint8Array; tty?: Tty; lang?: string }
 
 /** Run §4.5 steps 2–6. Returns only public values, which is all the CLI prints. */
 export function ceremony(o: CeremonyOpts) {
-  const n = o.keepers ?? 1;
+  const n = o.keepers ?? 1, lang = mnemonicLanguage(o.lang ?? 'en').code;
   checkRecipient(o.recipient);
   if (!Number.isSafeInteger(n) || n < 1) throw new SigeloError(`ceremony: --keepers must be a positive integer, got ${n}`);
   const t = o.treasuryKeeper;
@@ -154,7 +156,7 @@ export function ceremony(o: CeremonyOpts) {
   if (readdirSync(o.out).length > 0) throw new SigeloError(`ceremony: ${o.out} is not empty — refusing to overwrite an earlier ceremony's backup`);
 
   const mnemonic = o.S === undefined ? newRoot() : mnemonicFromRoot(o.S); // refuses a non-canonical S
-  const S = rootFromMnemonic(mnemonic);
+  const S = rootFromMnemonic(mnemonic, 'en'); // backup.age's words are English: a root whose English words French also decodes is no tie here
   const d = deriveRoot(S, o.net, 0, n);
   const keepers = d.keepers.map((K, j) => ({ j, role: role(j, t), identity: pubkey(identitySeed(K, 0)) }));
   const pub = publicOf(d);
@@ -162,6 +164,7 @@ export function ceremony(o: CeremonyOpts) {
   const backup = { v: 'sigelo-root/2', mnemonic, created, keepers, public: pub };
   // Encrypt before writing anything: a failed age leaves the directory empty.
   const sealed = o.age.encrypt(o.recipient, new TextEncoder().encode(JSON.stringify(backup)));
+  const shown = lang === 'en' ? mnemonic : mnemonicFromRoot(S, lang);
   S.fill(0);
   const write = (name: string, body: string | Uint8Array, mode: number): string => (writeFileSync(join(o.out, name), body, { mode, flag: 'wx' }), name);
   const files = [write('backup.age', sealed, 0o600), write('fingerprint.txt', canonicalize(pub) + '\n', 0o644)];
@@ -175,8 +178,12 @@ export function ceremony(o: CeremonyOpts) {
     files.push(write(`keeper-${j}.json`, JSON.stringify(pkg, null, 2) + '\n', 0o600));
   });
   // Only once backup.age exists: a human never copies words that no backup holds.
-  o.tty?.(humanScreen(mnemonic, d.vault.address));
-  return { net: o.net, public: pub, fingerprint: canonicalize(pub), vault: d.vault.address, keepers, files };
+  o.tty?.(humanScreen(shown, d.vault.address, lang));
+  // The derived secrets are in the files now; the copies here go too (the vault's b is S itself).
+  // Byte arrays only: `mnemonic` and `shown` are strings, which JS cannot wipe (THREAT-MODEL).
+  for (const w of [d.vault, d.treasury, d.allowance]) { w.b.fill(0); w.a.fill(0); }
+  [d.identity, d.recovery.seed, ...d.keepers].forEach((x) => x.fill(0));
+  return { net: o.net, public: pub, fingerprint: canonicalize(pub), vault: d.vault.address, keepers, files, words_language: lang };
 }
 
 /**
@@ -226,22 +233,22 @@ export function restore(o: { backup: Uint8Array; identity: string; net: Net; age
   // v1 carried S as BIP-39 words (same derivations), which this version no longer decodes.
   if (b.v === 'sigelo-root/1') throw new SigeloError('restore: a sigelo-root/1 backup (BIP-39 words) — this version reads sigelo-root/2 (Monero 25 words) only');
   if (b.v !== 'sigelo-root/2' || typeof b.mnemonic !== 'string' || !Array.isArray(b.keepers)) throw new SigeloError('restore: not a sigelo-root/2 backup');
-  return fromRoot(rootFromMnemonic(b.mnemonic), o.net, b.keepers.length, b.public ?? {}, o.revealAll === true);
+  return fromRoot(rootFromMnemonic(b.mnemonic, 'en'), o.net, b.keepers.length, b.public ?? {}, o.revealAll === true);
 }
 
 /**
  * The same restore from the 25 words themselves (the human's copy, no age identity): the
  * output `restore` gives for the backup holding them. The words carry no keeper count and no
  * `public`, so `keepers` defaults to 1 and `fingerprint` — fingerprint.txt's contents — is
- * checked when given.
+ * checked when given. The words may be in any of Monero's twelve languages; `lang` names it (two that both decode are refused).
  */
-export function restoreWords(o: { words: string; net: Net; keepers?: number; fingerprint?: string; revealAll?: boolean }) {
+export function restoreWords(o: { words: string; net: Net; keepers?: number; fingerprint?: string; revealAll?: boolean; lang?: string }) {
   let expected: { treasury?: unknown } | undefined;
   if (o.fingerprint !== undefined) {
     try { expected = JSON.parse(o.fingerprint); } catch { throw new SigeloError('restore: --fingerprint is not a fingerprint.txt (JCS of public)'); }
     if (typeof expected !== 'object' || expected === null) throw new SigeloError('restore: --fingerprint is not a fingerprint.txt (JCS of public)');
   }
-  return fromRoot(rootFromMnemonic(o.words), o.net, o.keepers ?? 1, expected, o.revealAll === true);
+  return fromRoot(rootFromMnemonic(o.words, o.lang), o.net, o.keepers ?? 1, expected, o.revealAll === true);
 }
 
 /**
@@ -301,8 +308,14 @@ export function keeperLastHonest(bundle: Bundle, now: number): Genesis {
   const { chain } = verify(bundle, now);
   const genesisOf = new Map<string, Genesis>([[did(bundle.genesis), bundle.genesis]]);
   for (const r of bundle.rotations) genesisOf.set(did(r.next_genesis), r.next_genesis);
+  // A step is honest only if a VALID recovery made it (§7.4): a rotation that merely says
+  // "recovery" — signed by a key that does not hash to the commitment, say — is not a candidate to
+  // verify(), and must not walk this onto the thief's node, which a recovery from there keeps in the chain.
+  const honest = (from: string, to: string): boolean => bundle.rotations.some((r) => r.body.id === from && r.body.next === to &&
+    r.body.reason === 'recovery' && commitmentOf(r.body.recovery_key!) === genesisOf.get(from)!.recovery &&
+    verifySig(r.body.recovery_key, r.body, r.sig) && verifySig(r.next_genesis.key, r.body, r.sig_next));
   let i = 0;
-  while (i + 1 < chain.length && bundle.rotations.some((r) => r.body.id === chain[i] && r.body.next === chain[i + 1] && r.body.reason === 'recovery')) i++;
+  while (i + 1 < chain.length && honest(chain[i]!, chain[i + 1]!)) i++;
   return genesisOf.get(chain[i]!)!;
 }
 

@@ -28,7 +28,7 @@ for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.json') && f !== '
   registry.set(s.$id, s);
 }
 const ANNOTATIONS = new Set(['$schema', '$id', '$defs', 'title', 'description', 'examples']);
-const KNOWN = new Set([...ANNOTATIONS, '$ref', 'type', 'const', 'enum', 'pattern', 'minimum', 'maximum', 'minItems',
+const KNOWN = new Set([...ANNOTATIONS, '$ref', 'type', 'const', 'enum', 'pattern', 'minimum', 'maximum', 'minItems', 'maxItems',
   'required', 'properties', 'additionalProperties', 'propertyNames', 'items', 'anyOf', 'allOf', 'not', 'if', 'then', 'else']);
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const typeOf = (v) => v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
@@ -76,6 +76,7 @@ function validate(schema, v, base, at = '') {
   }
   if (t === 'array') {
     if (own(schema, 'minItems') && v.length < schema.minItems) return fail(`fewer than ${schema.minItems} items`);
+    if (own(schema, 'maxItems') && v.length > schema.maxItems) return fail(`more than ${schema.maxItems} items`);
     if (schema.items !== undefined) for (let i = 0; i < v.length; i++) if ((r = validate(schema.items, v[i], base, `${at}/${i}`))) return r;
   }
   if (t === 'object') {
@@ -148,8 +149,9 @@ const structural = {
   genesis_bad_key: ['genesis', N.genesis_bad_key.doc, '/key'],
   bundle_rotations_not_array: ['bundle', N.bundle_rotations_not_array.bundle, '/rotations'],
   invoice_memo_lone_surrogate: ['invoice', JSON.parse(N.invoice_memo_lone_surrogate.raw), '/memo'],
-  binding_monero_integrated_addr: ['binding', N.binding_monero_integrated_addr.body, '/addr'], // §6.2 addr form: 106 characters
-  binding_monero_noncanonical_varint_addr: ['binding', N.binding_monero_noncanonical_varint_addr.body, '/addr'], // prefix as a 2-byte varint: 97 characters
+  // §6.2 addr form, checked on the envelope (a proof names it; unproven, addr is any string): 106 characters; prefix as a 2-byte varint: 97
+  binding_monero_integrated_addr: ['binding-envelope', pick(N.binding_monero_integrated_addr, envelopeOf.binding), '/body/addr'],
+  binding_monero_noncanonical_varint_addr: ['binding-envelope', pick(N.binding_monero_noncanonical_varint_addr, envelopeOf.binding), '/body/addr'],
 };
 for (const n of ['invoice_amount_number', 'invoice_amount_float_string', 'invoice_amount_negative', 'invoice_amount_empty'])
   structural[n] = ['invoice', N[n].body, '/amount'];
@@ -170,6 +172,7 @@ for (const n of ['binding_monero_subaddress_base_sig', 'binding_monero_sigv1', '
 // Structural, but not something JSON Schema can say.
 const inexpressible = {
   duplicate_key: 'a duplicate key is a parse-time rule: JSON.parse keeps the last value before any schema sees it',
+  attestation_body_depth_510_refused_at_sign: 'a depth bound on the signed body (SPEC §3); the schemas bound no depth',
   self_rotation: 'next != id compares two values of one instance; 2020-12 has no $data',
   binding_exp_not_after_iat: 'exp > iat compares two values of one instance; 2020-12 has no $data',
 };
@@ -187,8 +190,14 @@ const parityExpressible = {
   binding_sig_addr_null: "monero's own sig_addr check (the schemas leave sig_addr to the method)",
   raw_fatal_attestation_duplicate_key: 'duplicate key (parse-time)',
   raw_fatal_depth_513_in_claims: 'nesting deeper than 512 (parse-time, SPEC §3)',
+  // a fraction or exponent in a number literal whose value is an integer: JSON.parse reads 1.0 as 1
+  raw_fatal_rotation_iat_fraction_zero: 'a number spelled with a fraction (the text, SPEC §3)', raw_fatal_rotation_iat_exponent: 'a number spelled with an exponent (the text, SPEC §3)',
+  raw_attestation_good_and_iat_fraction_zero: 'a number spelled with a fraction (the text, SPEC §3)', raw_attestation_good_and_iat_exponent: 'a number spelled with an exponent (the text, SPEC §3)',
   // parse-time, so fatal wherever it sits; common.json#/$defs/string refuses the same strings, per item
   raw_fatal_noncharacter_in_claims_value: 'a noncharacter (parse-time, SPEC §3.1)', raw_fatal_noncharacter_astral_in_claims_key: 'a noncharacter (parse-time, SPEC §3.1)',
+  // not JSON at all: a parse error before any schema applies
+  raw_fatal_bad_escape_non_ascii: 'a bad escape (parse-time, SPEC §3)', raw_fatal_bad_escape_astral: 'a bad escape (parse-time, SPEC §3)',
+  raw_fatal_bad_escape_at_end: 'a bad escape at the end of the text (parse-time, SPEC §3)',
   fatal_genesis_created_feb_29_common_year: 'a day that does not exist in that month and year (SPEC §4)',
   fatal_genesis_key_all_zero: 'a key that is no usable Ed25519 point (SPEC §2)', fatal_issuer_key_identity: 'a key that is no usable Ed25519 point (SPEC §2)',
   fatal_rotation_recovery_key_y_ge_p: 'a key that is no usable Ed25519 point (SPEC §2)',
@@ -202,10 +211,18 @@ const parityExpressible = {
   recovery_rotation_bad_sig_next_not_a_candidate: 'an id off the chain, since a bad sig_next ends it (§7)',
   superseded_binding_bad_sig_addr_discarded: 'a sig_addr by the wrong key (§6.1)',
   monero_view_key_small_order: 'an addr key of small order (§6.2)', monero_spend_key_identity: 'an addr key of small order (§6.2)',
+  // §2 as written down on 2026-12-13: S >= l and a non-canonical R are signature checks, not shape; the fork rides on such a signature
+  ed25519_s_plus_l_discarded: 'a signature with S >= l (§2)', ed25519_R_y_ge_p_discarded: 'a signature whose R is no canonical point (§2)',
+  ed25519_R_x0_sign_bit_discarded: 'a signature whose R is no canonical point (§2)',
+  fatal_fork_one_signature_cofactored_only: 'a fork (§7.3) over a signature only the cofactored check accepts (§2)',
 };
 for (const [n, c] of Object.entries(N.parity.cases)) {
   counts.parity++;
-  const b = c.raw !== undefined ? JSON.parse(c.raw) : c.bundle;
+  let b;
+  try { b = c.raw !== undefined ? JSON.parse(c.raw) : c.bundle; } catch (e) { // a text no JSON parser reads
+    out(c.expect.reject !== undefined && parityExpressible[n] !== undefined, `parity ${n}: not JSON (${e.message}), and the verifiers reject it on ${parityExpressible[n] ?? '— NOT LISTED'}`);
+    continue;
+  }
   const fatalErr = check('bundle', b); // bundle.json is exactly the fatal part
   const why = parityExpressible[n];
   if (c.expect.reject !== undefined) {

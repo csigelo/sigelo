@@ -98,7 +98,7 @@ restore`/`derive` print). The attacker holds the same keys: whichever sweep conf
 ## 4. New keeper identity
 
 The burnt `K_j` signs as the keeper and derives every agent under it: abandon it. On the
-offline box, `sigelo-offline derive <25 words> --keepers <j+2>` prints `K_{j+1}` (`restore`
+offline box, `sigelo-offline derive --keepers <j+2>` (the 25 words typed unseen, or `--words <file>`) prints `K_{j+1}` (`restore`
 only the ceremony's); the new host's `spend.key` holds it (64 hex). New `policy.json`, new
 tokens (`token new`), empty `spend.log`; the old log stays evidence. **Gap:** the burnt wallet
 is gone for good and wallet names are fixed per root (`walletFromRoot(S, "allowance")`): a

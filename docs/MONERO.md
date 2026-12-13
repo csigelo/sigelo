@@ -105,6 +105,14 @@ uniformly from `[1, l)` as wallet2's `random32_unbiased` does, and every entry p
 hex, ceremony) refuses a non-canonical root. For a canonical `S` the vault's private spend key
 **is** `S`, byte for byte: the 25 words, the hex root and the vault spend key are one secret.
 
+**Twelve languages.** The same 24 indices and checksum work in all twelve Monero lists (monero
+`46d789f`: Chinese prefix 1; English, Japanese 3; Dutch, French, German, Italian, Portuguese, Russian,
+Spanish, Esperanto, Lojban 4), the checksum over the UTF-8 bytes of the list's own prefixes
+(`ts/src/mnemonic.ts`, `go/mnemonic.go`). Input needs no language: a word is the whole word or exactly
+its prefix, any case, NFC or NFD, Latin-script lists also without accents. Every list is tried; when
+two decode with a valid checksum, both are named and the caller asks (`--lang`, `MnemonicAmbiguous`),
+where wallet2 takes the first. `--lang` prints the words in another list; `backup.age` keeps English.
+
 **The vault is never loaded by a keeper.** Its spend key is `S`, and `S` is the recovery key,
 every keeper root and every identity; a hot host that held the vault would hold all of them,
 permanently, with no rotation that takes them back. So the vault is the Owner's cold wallet,
@@ -799,7 +807,7 @@ Restore is the Owner's: `sigelo-offline restore` decrypts with `age -d -i <ident
 re-derives, refuses unless the result reproduces `fingerprint.txt`, and prints the
 fingerprint, the vault address and each `K_j` (secrets — the vault's keys, the treasury spend
 key, the recovery secret — only with `--reveal-all`, the same withholding rules as `derive`);
-the stock `age` binary and `sigelo-offline derive` on the 25 words do the same by hand, and any
+the stock `age` binary and `sigelo-offline derive` on the 25 words (`-` or `--words <file>`, never argv; so `recover`) do the same by hand, and any
 Monero wallet that takes a 25-word (legacy) seed restores the vault from the same 25 words. `restore --words <file|->` takes the
 25 words themselves (a file or stdin, never argv, where `ps` shows them) and prints byte for
 byte what `restore --backup` prints for the backup that holds them (`--keepers` = the

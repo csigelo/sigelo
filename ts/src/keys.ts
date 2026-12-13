@@ -21,7 +21,7 @@
  * HKDF `info` verbatim — change one byte of it and every key below it changes, so the paths
  * are literals here and must never be "tidied".
  *
- * The human carries `S` as a **Monero 25-word seed** (Electrum-style, English): any stock
+ * The human carries `S` as a **Monero 25-word seed** (Electrum-style, in any of Monero's twelve languages): any stock
  * Monero wallet restores the vault from it, and sigelo re-derives everything else from the
  * same words. The vault is the Owner's cold wallet and is never loaded by a keeper; the
  * `treasury` a keeper spends is the derived wallet above (MONERO.md §2). `S` must be a
@@ -33,18 +33,20 @@ import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { encodeAddress, keysFromSpend, Net, scReduce32 } from './monero.js';
-import { MONERO_WORDS } from './monero-words.js';
+import { decodeWords as decode, encodeWords as encode, mnemonicLanguage as language, MnemonicError, type MnemonicLanguage } from './mnemonic.js';
 import { commitmentOf, encodeKey, Identity, keygen, SigeloError } from './sigelo.js';
+
+export { MNEMONIC_CODES, MNEMONIC_LANGUAGES, type MnemonicLanguage } from './mnemonic.js';
 
 /**
  * A fresh root, as its 25 words. Generate it on the air-gapped box and nowhere else (MONERO.md
- * §2). Uniform over [1, l), as Monero's own random32_unbiased (src/crypto/crypto.cpp:168-182):
+ * §2), in list `lang` (default English). Uniform over [1, l), as Monero's own random32_unbiased (src/crypto/crypto.cpp:168-182):
  * 253 random bits, redrawn while >= l or zero (about half the draws), so the vault's spend key
  * is S itself.
  */
-export function newRoot(): string {
+export function newRoot(lang = 'en'): string {
   const S = newRootBytes();
-  try { return encodeMoneroWords(S); } finally { S.fill(0); }
+  try { return encodeMoneroWords(S, lang); } finally { S.fill(0); }
 }
 
 /**
@@ -202,65 +204,44 @@ export function deriveIdentity(
 // ---------------------------------------------------------------- Monero 25 words for S
 
 /*
- * Monero's Electrum-style mnemonic, English only, per src/mnemonics/electrum-words.cpp (monero
- * d02c7c57). Each 4-byte little-endian chunk x becomes three indices into the 1626-word list
+ * Monero's Electrum-style mnemonic, per src/mnemonics/electrum-words.cpp (monero d02c7c57; unchanged
+ * at 46d789f). Each 4-byte little-endian chunk x becomes three indices into the 1626-word list
  * (bytes_to_words, :471-473):  w1 = x % n,  w2 = (x/n + w1) % n,  w3 = (x/n/n + w2) % n.
- * The 25th word repeats word crc32(first 3 letters of each of the 24, concatenated) % 24
+ * The 25th word repeats word crc32(the list's own prefixes of the 24, concatenated, as UTF-8 bytes) % 24
  * (create_checksum_index, :192-209, appended at :488; boost::crc_32_type is the IEEE CRC-32). Decoding inverts it
  * (words_to_bytes, :323-324): x = w1 + n((n - w1 + w2) % n) + n²((n - w2 + w3) % n), which
  * Monero computes in uint32 and then refuses unless x % n == w1 (:326). For x < 2^32 that always
  * holds; past 2^32 it never does (2^32 % 1626 = 490), so the check is exactly "x < 2^32" and
- * that is how it is written here. Words match on their first 3 letters, case-insensitively
- * (language_base.h trimmed_word_map): we accept the full word or exactly its 3-letter prefix.
+ * that is how it is written. Words match whole or as exactly the list's prefix (3 letters in English),
+ * in any of Monero's twelve languages; English is the default for output. src/mnemonic.ts has the
+ * twelve lists, the matching rules and the refusal of words two languages both decode.
  */
-const N = MONERO_WORDS.length, PREFIX = 3;
-const BY_PREFIX = new Map(MONERO_WORDS.map((w, i) => [w.slice(0, PREFIX), i]));
 
-/** IEEE CRC-32 (reflected, poly 0xEDB88320, init and xorout 0xFFFFFFFF), as boost::crc_32_type. */
-function crc32(s: string): number {
-  let c = 0xffffffff;
-  for (let i = 0; i < s.length; i++) {
-    c ^= s.charCodeAt(i); // the prefixes are ASCII: one byte per char
-    for (let j = 0; j < 8; j++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
-  }
-  return (c ^ 0xffffffff) >>> 0;
+/** More than one of Monero's lists decodes the words with a valid checksum: ask the person which (`candidates`, codes; the CLI: --lang). */
+export class MnemonicAmbiguous extends SigeloError {
+  readonly code = 'mnemonic_ambiguous';
+  constructor(message: string, readonly candidates: readonly string[]) { super(message); }
 }
-const checksumIndex = (idx: number[]): number => crc32(idx.map((i) => MONERO_WORDS[i]!.slice(0, PREFIX)).join('')) % idx.length;
+/** src/mnemonic.ts's refusals as sigelo's: a SigeloError, or a MnemonicAmbiguous naming the candidates. */
+function sig<T>(f: () => T): T {
+  try { return f(); } catch (e) {
+    if (!(e instanceof MnemonicError)) throw e;
+    throw e.candidates ? new MnemonicAmbiguous(e.message, e.candidates) : new SigeloError(e.message);
+  }
+}
+/** The list for a --lang code (de es pt fr it nl ru ja zh eo jbo en); anything else is a rejection naming them. */
+export const mnemonicLanguage = (code: string): MnemonicLanguage => sig(() => language(code));
+const encodeWords = (b: Uint8Array, lang: string): string => sig(() => encode(b, lang));
+const decodeWords = (text: string, lang?: string): { seed: Uint8Array; lang: string } => sig(() => decode(text, lang));
 
-/** 32 bytes -> Monero's 25 words, exactly as bytes_to_words. No canonicality check: see `mnemonicFromRoot`. */
-export function encodeMoneroWords(b: Uint8Array): string {
-  if (b.length !== 32) throw new SigeloError(`mnemonic: seed must be 32 bytes, got ${b.length}`);
-  const idx: number[] = [];
-  for (let i = 0; i < 32; i += 4) {
-    const x = (b[i]! | (b[i + 1]! << 8) | (b[i + 2]! << 16) | (b[i + 3]! << 24)) >>> 0, q = Math.floor(x / N);
-    const w1 = x % N, w2 = (q + w1) % N;
-    idx.push(w1, w2, (Math.floor(q / N) + w2) % N);
-  }
-  return [...idx, idx[checksumIndex(idx)]!].map((i) => MONERO_WORDS[i]!).join(' ');
-}
+/** 32 bytes -> Monero's 25 words, exactly as bytes_to_words, in list `lang` (default English). No canonicality check: see `mnemonicFromRoot`. */
+export const encodeMoneroWords = (b: Uint8Array, lang = 'en'): string => encodeWords(b, lang);
 
-/** Monero's 25 words -> 32 bytes, checksum enforced: a mistyped or reordered word is a rejection, never a key. */
-export function decodeMoneroWords(text: string): Uint8Array {
-  const words = text.toLowerCase().trim().split(/\s+/);
-  if (words.length !== 25) throw new SigeloError(`mnemonic: expected 25 words, got ${words.length}`);
-  const idx = words.map((w) => {
-    const i = BY_PREFIX.get(w.slice(0, PREFIX));
-    if (i === undefined || (w !== MONERO_WORDS[i] && w !== MONERO_WORDS[i]!.slice(0, PREFIX))) {
-      throw new SigeloError(`mnemonic: ${JSON.stringify(w)} is not in the Monero English wordlist`);
-    }
-    return i;
-  });
-  const last = idx.pop()!;
-  if (idx[checksumIndex(idx)] !== last) throw new SigeloError('mnemonic: checksum mismatch (the 25th word)');
-  const out = new Uint8Array(32);
-  for (let t = 0; t < 8; t++) {
-    const [w1, w2, w3] = [idx[3 * t]!, idx[3 * t + 1]!, idx[3 * t + 2]!];
-    const x = w1 + N * ((N - w1 + w2) % N) + N * N * ((N - w2 + w3) % N);
-    if (x >= 2 ** 32) throw new SigeloError(`mnemonic: words ${3 * t + 1}-${3 * t + 3} are not a Monero seed encoding (electrum-words.cpp:326)`);
-    for (let j = 0; j < 4; j++) out[4 * t + j] = (x >>> (8 * j)) & 0xff;
-  }
-  return out;
-}
+/**
+ * Monero's 25 words -> 32 bytes, checksum enforced: a mistyped or reordered word is a rejection, never a key.
+ * Any of the twelve languages; `lang` restricts it to one. Words two languages decode are a `MnemonicAmbiguous`.
+ */
+export const decodeMoneroWords = (text: string, lang?: string): Uint8Array => decodeWords(text, lang).seed;
 
 /**
  * 0 < S < l. At or past l, a wallet restored from the words re-exports the words of
@@ -274,17 +255,23 @@ function checkCanonical(S: Uint8Array, what: string): Uint8Array {
   return S;
 }
 
-/** The 25 words of a root. Refuses a non-canonical `S` (see `checkCanonical`). */
-export const mnemonicFromRoot = (S: Uint8Array): string => encodeMoneroWords(checkCanonical(S, 'mnemonic'));
+/** The 25 words of a root, in list `lang` (default English). Refuses a non-canonical `S` (see `checkCanonical`). */
+export const mnemonicFromRoot = (S: Uint8Array, lang = 'en'): string => encodeMoneroWords(checkCanonical(S, 'mnemonic'), lang);
 
-/** The root `S` from its 25 words: checksum enforced, canonical scalar required. */
-export const rootFromMnemonic = (words: string): Uint8Array => checkCanonical(decodeMoneroWords(words), 'mnemonic');
+/** The root `S` from its 25 words and the language they were in: checksum enforced, canonical scalar required. */
+export function rootAndLanguageFromMnemonic(words: string, lang?: string): { root: Uint8Array; lang: string } {
+  const d = decodeWords(words, lang);
+  try { return { root: checkCanonical(d.seed, 'mnemonic'), lang: d.lang }; } catch (e) { d.seed.fill(0); throw e; }
+}
 
-/** Accept a root as its 25 words or as 64 hex characters. Anything else is a rejection. */
-export function parseRoot(text: string): Uint8Array {
+/** The root `S` from its 25 words (any language, or `lang` only): checksum enforced, canonical scalar required. */
+export const rootFromMnemonic = (words: string, lang?: string): Uint8Array => rootAndLanguageFromMnemonic(words, lang).root;
+
+/** Accept a root as its 25 words (any language, or `lang` only) or as 64 hex characters. Anything else is a rejection. */
+export function parseRoot(text: string, lang?: string): Uint8Array {
   const s = text.trim();
   if (/^[0-9a-fA-F]{64}$/.test(s)) return checkCanonical(Uint8Array.from(s.match(/../g)!.map((h) => parseInt(h, 16))), 'root');
-  return rootFromMnemonic(s);
+  return rootFromMnemonic(s, lang);
 }
 
 /**

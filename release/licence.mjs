@@ -21,9 +21,9 @@ export const AGPL_PATHS = ['apps/', 'relay/', 'site/', 'tools/sim/', 'tools/gate
   // the root's package (the protocol for the apps-side files with no package of their own) and its suites
   'package.json', 'package-lock.json', 'test.mjs',
   // the apps repository's own workflows
-  '.github/workflows/apps.yml', '.github/workflows/release-apps.yml'];
+  '.github/workflows/apps.yml', '.github/workflows/release-apps.yml', '.github/workflows/desktop.yml'];
 /** Vendored third-party files: their upstream licence stays (each file names its source). */
-export const THIRD_PARTY = ['apps/contact/bip39-english.mjs'];
+export const THIRD_PARTY = ['apps/contact/bip39-english.mjs', ...['french', 'italian', 'portuguese', 'spanish'].map((l) => `apps/contact/bip39-${l}.mjs`)];
 /** Copies that are not ours to label: generated or vendored output, never a source. */
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'dist-dark', 'build', '.gradle', 'vendor']);
 const SKIP_PATHS = ['apps/android/app/src/main/assets/'];

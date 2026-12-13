@@ -66,6 +66,14 @@ function str(s: string): string {
  */
 export const MAX_DEPTH = 512;
 
+/**
+ * The deepest a SIGNED body may nest on its own (SPEC §3). In a bundle a body sits at level 4
+ * (bundle > array > envelope > body), so 509 is what fits in a 512-deep document: a library that
+ * signed a deeper body would make an item no conforming parser reads in any bundle.
+ * `MaxBodyDepth` in go/jcs.go.
+ */
+export const MAX_BODY_DEPTH = 509;
+
 /** Output queued between a container's values: a literal, or the next object key. */
 class Lit { constructor(readonly s: string) {} }
 class Key { constructor(readonly k: string, readonly first: boolean) {} }
@@ -74,7 +82,7 @@ class Key { constructor(readonly k: string, readonly first: boolean) {} }
 // naming no check, which sank a whole bundle over one deeply nested attestation (invariant 7;
 // tools/sim/REPORT.md finding S1). MAX_DEPTH now bounds the depth; the work list stays, because
 // the call stack left for this depends on the caller's.
-function ser(value: unknown, out: string[]): void {
+function ser(value: unknown, out: string[], max: number): void {
   const todo: unknown[] = [value];
   let depth = 0;
   while (todo.length) {
@@ -86,8 +94,8 @@ function ser(value: unknown, out: string[]): void {
       if (!v.first) out.push(',');
       if (v.k === '__proto__') throw new JcsError('forbidden key "__proto__"'); // SPEC §3.1; see parse()
       out.push(str(v.k), ':');
-    } else if (one(v, out, todo) && ++depth > MAX_DEPTH) {
-      throw new JcsError(`nesting deeper than ${MAX_DEPTH}`); // a value no conforming parse returns
+    } else if (one(v, out, todo) && ++depth > max) {
+      throw new JcsError(`nesting deeper than ${max}`); // a value no conforming parse returns (or, for a body, no bundle carries)
     }
   }
 }
@@ -134,7 +142,14 @@ function one(value: unknown, out: string[], todo: unknown[]): boolean {
 /** JCS serialization of `value` as a JS string (UTF-8 once encoded). Throws JcsError. */
 export function canonicalize(value: unknown): string {
   const out: string[] = [];
-  ser(value, out);
+  ser(value, out, MAX_DEPTH);
+  return out.join('');
+}
+
+/** canonicalize() bounded at MAX_BODY_DEPTH: the JCS of a body to be signed or checked (SPEC §3). */
+export function canonicalizeBody(value: unknown): string {
+  const out: string[] = [];
+  ser(value, out, MAX_BODY_DEPTH);
   return out.join('');
 }
 
@@ -159,8 +174,14 @@ export function parse(text: string): unknown {
   const ws = (): void => {
     while (i < text.length && ' \t\n\r'.includes(text[i]!)) i++;
   };
+  // The character at `at`, named the same way as in go/jcs.go: printable ASCII quoted, anything
+  // else (a BOM, a control character, non-ASCII) as its code point, U+FEFF.
+  const tok = (at: number): string => {
+    const cp = text.codePointAt(at)!;
+    return cp >= 0x20 && cp <= 0x7e ? JSON.stringify(text[at]) : `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
+  };
   const lit = (word: string, value: unknown): unknown =>
-    text.startsWith(word, i) ? (i += word.length, value) : fail(`unexpected token ${JSON.stringify(text[i] ?? '<end>')}`);
+    text.startsWith(word, i) ? (i += word.length, value) : fail(`unexpected token ${tok(i)}`);
 
   function string(): string {
     if (text[i] !== '"') fail('expected string');
@@ -188,10 +209,10 @@ export function parse(text: string): unknown {
         if (!/^[0-9a-fA-F]{4}$/.test(hex)) fail('bad \\u escape');
         s += String.fromCharCode(parseInt(hex, 16)); // surrogate pairs recombine naturally
         i += 5;
-      } else if (e !== undefined && e in ESC) {
+      } else if (e !== undefined && Object.hasOwn(ESC, e)) {
         s += ESC[e];
         i++;
-      } else fail(`bad escape \\${e ?? '<end>'}`);
+      } else fail(`bad escape \\${e === undefined ? '<end>' : String.fromCodePoint(text.codePointAt(i)!)}`); // the whole character, astral too, as go/jcs.go
     }
   }
 
@@ -202,8 +223,8 @@ export function parse(text: string): unknown {
     if (text[i] === '0') i++;
     else if (!(text[i]! >= '1' && text[i]! <= '9' && digits())) fail('expected number');
     // A fraction or exponent is a non-integer literal even where its value is integral
-    // ("1.0", "1e2"). SPEC §3 lets an implementation that sees the raw text reject those, and
-    // failing closed (CLAUDE.md invariant 7) says to: the signer's bytes are not recoverable.
+    // ("1.0", "1e2"). SPEC §3 requires a verifier to treat those as malformed where they sit:
+    // the signer's bytes are not recoverable from them.
     let integer = true;
     if (text[i] === '.') { i++; integer = false; if (!digits()) fail('expected digit'); }
     if (text[i] === 'e' || text[i] === 'E') {
@@ -254,7 +275,7 @@ export function parse(text: string): unknown {
     else if (c === 't') v = lit('true', true);
     else if (c === 'f') v = lit('false', false);
     else if (c === 'n') v = lit('null', null);
-    else fail(c === undefined ? 'unexpected end of input' : `unexpected token ${JSON.stringify(c)}`);
+    else fail(c === undefined ? 'unexpected end of input' : `unexpected token ${tok(i)}`);
     // Hand the value to its container; every container that ends here closes in turn.
     for (;;) {
       const top = stack[stack.length - 1];

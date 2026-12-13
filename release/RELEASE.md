@@ -31,8 +31,10 @@ release once `site/src/releases/<v>.apps.SHA256SUMS` is in the deployed tree: de
 7. Read the tag's conformance.yml run; `gh workflow run macos.yml -R csigelo/sigelo --ref v<v>`; record both.
 8. `gh workflow run npm-publish.yml -R csigelo/sigelo -f tag=v<v>` publishes `sigelo` (OIDC, npm
    11.21.1; only if SHA256SUMS equals the release's). `npm view sigelo@<v>` before step 9.
-9. Apps: `--apps` sync likewise (it refuses while npm lacks ts/'s version). In ../sigelo-apps-public
-   (`npm ci`): steps 3-5 with `$S/p`, `$S/q` (one tag, `v<v>`; release-apps.yml builds the unsigned
+9. Apps: `--apps` sync likewise (it refuses while npm lacks ts/'s version). Before tagging, the web
+   smoke (apps.yml `web-smoke`) and the emulator smoke (android.yml `emulator`) of THIS commit are green;
+   their run links go in the tag message above `sha256sums:` (release-apps.yml runs both again; red stops
+   it). In ../sigelo-apps-public (`npm ci`): steps 3-5 with `$S/p`, `$S/q` (one tag, `v<v>`; release-apps.yml builds the unsigned
    APK); the APK, signed offline into `$S/p/sigelo-<v>.apk` (apk-ceremony.md): `sh
    release/sign-release.sh v<v> $S/p --apk $S/p/sigelo-<v>.apk <cert_sha256> --unsigned <unsigned.apk>`;
    `gh release upload v<v> $S/p/sigelo-<v>.apk $S/p/release.json`; verify, latest; then `gh workflow

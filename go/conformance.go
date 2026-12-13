@@ -402,6 +402,13 @@ func (cr *conformance) vectors(d any) {
 	} else {
 		cr.check(fmt.Sprintf("neg proto_key (%v)", err), strings.Contains(err.Error(), "__proto__"))
 	}
+	// §3: a signed body nests at most MaxBodyDepth (509) levels; SigningInput refuses a deeper one.
+	if v, err := Parse([]byte(str_(N, "attestation_body_depth_510_refused_at_sign", "raw"))); err != nil {
+		cr.check(fmt.Sprintf("neg attestation_body_depth_510_refused_at_sign parses on its own (%v)", err), false)
+	} else {
+		_, err := SigningInput(v)
+		cr.rejects("neg attestation_body_depth_510_refused_at_sign", err, str_(N, "attestation_body_depth_510_refused_at_sign", "reject"))
+	}
 	// Parity: the same malformed bundles through Verify here and in ts/.
 	pnow := at(N, "parity", "now").(int64)
 	for _, m := range obj(N, "parity", "cases") {

@@ -19,10 +19,11 @@ import { Age, ceremony, checkRecipient, CLASSICAL_RECIPIENT_WARNING, dayOf, IMPO
 import { JcsError, RawNumber } from './jcs.js';
 import {
   agentIdentitySeed, decodeMoneroWords, delegateIdentitySeed, deriveIdentity, deriveRoot, encodeMoneroWords, identitySeed, k, keeperRoot,
-  mnemonicFromRoot, newRoot, newRootBytes, parseRoot, recoveryCommitment, recoveryPublicKey, recoverySeed, rootFromMnemonic,
+  MNEMONIC_CODES, MNEMONIC_LANGUAGES, MnemonicAmbiguous, mnemonicFromRoot, mnemonicLanguage, newRoot, newRootBytes, parseRoot, rootAndLanguageFromMnemonic, recoveryCommitment, recoveryPublicKey, recoverySeed, rootFromMnemonic,
   roleRecoveryPublicKey, roleRecoverySeed, vaultFromRoot, vendorRecoveryCommitment, vendorRecoverySeed, vendorSeed, walletFromRoot,
 } from './keys.js';
 import { MONERO_WORDS } from './monero-words.js';
+import { decodeWords, foldTable, listsOf } from './mnemonic.js';
 import {
   attest, bind, Bundle, canonicalize, challenge, commitmentOf, did, encodeKey, Genesis, keygen,
   parse, parseBytes, rotate, SigeloError, sign, signingInput, structure, verify, verifySig, VERSION,
@@ -177,6 +178,15 @@ rejects('challenge body is rejected in the attestation slot', () => structure(ch
 // A parsed non-integer is a RawNumber object in ts and a Number in Go: neither is a body (as go/sigelo.go).
 rejects('a parsed 1.5 in the genesis slot is not an object, as in Go', () => verify(parse(JSON.stringify({ ...(P.bundle as Any).bundle, genesis: 0 }).replace('"genesis":0', '"genesis":1.5')) as Bundle, 0), 'genesis: body is not an object');
 // §5.2: these five fields and no others, so nothing is smuggled into the signed bytes.
+// A required field is an OWN key. With Object.prototype polluted elsewhere in the process, `in`
+// would find a field the signed body never held (canonicalize refuses any other prototype).
+for (const [f, slot, body, want] of [['claims', 'attestation', P.attestation.body, 'attestation: missing claims'],
+  ['recovery_key', 'rotation', P.rotation_recovery.body, 'rotation: recovery_key present iff reason is recovery']] as const) {
+  const own = Object.fromEntries(Object.entries(body).filter(([k]) => k !== f));
+  (Object.prototype as Any)[f] = body[f];
+  try { rejects(`a ${f} inherited from a polluted Object.prototype is missing`, () => structure(own, slot), want); }
+  finally { delete (Object.prototype as Any)[f]; }
+}
 rejects('a challenge with a sixth key is refused', () => structure({ ...ch.body, amount: 1 }, 'challenge'), 'challenge: unknown field "amount"');
 rejects('typ: challenge is rejected in the attestation slot',
   () => structure({ ...P.attestation.body, typ: 'challenge' }, 'attestation'), 'typ is "challenge"');
@@ -338,7 +348,10 @@ for (const [cp, bad] of [
   rejects('parseBytes: invalid UTF-8 (ff fe in a claims string) rejects the whole document', () => parseBytes(bad), 'invalid UTF-8 in document');
   rejects('parseBytes: UTF-8-encoded surrogate (ed a0 80) is invalid UTF-8', () => parseBytes(Uint8Array.from([0x22, 0xed, 0xa0, 0x80, 0x22])), 'invalid UTF-8 in document');
   // Go: a BOM is not JSON whitespace, so its parser answers "unexpected token". Not stripped here either.
-  rejects('parseBytes: a leading BOM is an unexpected token, as in go/jcs.go', () => parseBytes(concatBytes(Uint8Array.from([0xef, 0xbb, 0xbf]), enc(text))), 'unexpected token');
+  rejects('parseBytes: a leading BOM is an unexpected token, the same text as go/jcs.go', () => parseBytes(concatBytes(Uint8Array.from([0xef, 0xbb, 0xbf]), enc(text))), 'unexpected token U+FEFF at offset 0');
+  rejects('parse: a control character is named by code point, as in go/jcs.go', () => parse('[1,\u0001]'), 'unexpected token U+0001 at offset 3');
+  rejects('parse: an astral character is named by code point, as in go/jcs.go', () => parse('[\u{1F600}]'), 'unexpected token U+1F600 at offset 1');
+  rejects('parse: printable ASCII is quoted, as in go/jcs.go', () => parse('[x]'), 'unexpected token "x" at offset 1');
   // A \ud800 ESCAPE is valid UTF-8 text: it still sinks only its item (§3.1, §9 step 2).
   const lone = enc(text.slice(0, at) + '"x":"\\ud800",' + text.slice(at));
   const r = verify(parseBytes(lone) as Bundle, b.now);
@@ -577,6 +590,12 @@ rejects('neg invoice_memo_lone_surrogate', () => structure(lone, 'invoice'), N.i
 t('neg invoice_memo_not_string sig is valid', verifySig(g0.key, N.invoice_memo_not_string.body, N.invoice_memo_not_string.sig));
 rejects('neg invoice_memo_not_string', () => structure(N.invoice_memo_not_string.body, 'invoice'), N.invoice_memo_not_string.reject);
 rejects('neg proto_key (strict parser)', () => parse(N.proto_key.raw), '__proto__');
+{ const n = N.attestation_body_depth_510_refused_at_sign, body = parse(n.raw) as Any;
+  rejects('neg attestation_body_depth_510_refused_at_sign (signingInput)', () => signingInput(body), n.reject);
+  rejects('neg attestation_body_depth_510_refused_at_sign (attest)', () => attest({ secret: K.world!, ...body }), n.reject);
+  t('neg attestation_body_depth_510_refused_at_sign: a signature over it fails', !verifySig(P.world_genesis.doc.key, body, P.attestation.sig));
+  const body509 = { ...body, claims: { deep: body.claims.deep[0] } };
+  t('the same body one level shallower (509) signs and verifies', verifySig(P.world_genesis.doc.key, body509, sign(K.world!, body509))); }
 rejects('neg proto_key (canonicalize, via JSON.parse)', () => canonicalize(JSON.parse(N.proto_key.raw)), '__proto__');
 // Parity: the same malformed bundles through verify() here and in go/sigelo_test.go, which must
 // agree case for case. A crash (anything but SigeloError) fails the whole run, as it should.
@@ -692,6 +711,34 @@ const local = verify({
 } as Bundle, NOW, { [P.world_genesis.expect_did]: P.world_genesis.doc });
 t('locally known issuer verifies without the bundle carrying it',
   Object.keys(local.attestations).length === 1 && local.rejected.attestations === 0);
+// §8: a pinned genesis counts only under the DID it hashes to; under another name it is ignored.
+const misnamed = verify({
+  v: VERSION, typ: 'bundle', genesis: P.genesis.doc, rotations: [], bindings: [],
+  attestations: [{ body: P.attestation.body, sig: P.attestation.sig }], issuers: [],
+} as Bundle, NOW, { [P.world_genesis.expect_did]: P.member_genesis.doc, [P.member_genesis.expect_did]: P.world_genesis.doc });
+{
+  let w = '';
+  const keep = console.warn;
+  console.warn = (...args: unknown[]): void => { w += args.join(' '); };
+  try { keygen({ seed: K.agent!, recovery: encodeKey(ed.getPublicKey(K.agent!)) }); } finally { console.warn = keep; }
+  t('keygen warns when the recovery key is the identity key', w.includes('recovery key = the identity key'));
+}
+t('a locally known issuer under a DID that is not its own is ignored',
+  same(misnamed.attestations, {}) && misnamed.rejected.attestations === 1);
+// A pinned "genesis" that is not an object (null, 0, a string, an array) hashes to a DID as well; an attestation naming
+// that DID must be an unknown issuer (discarded), never a TypeError out of verify().
+for (const bad of [null, 0, 'x', []] as unknown[]) {
+  const d = did(bad as never);
+  let r: ReturnType<typeof verify> | null = null, err = '';
+  try {
+    r = verify({
+      v: VERSION, typ: 'bundle', genesis: P.genesis.doc, rotations: [], bindings: [],
+      attestations: [{ body: { ...P.attestation.body, iss: d }, sig: P.attestation.sig }], issuers: [],
+    } as Bundle, NOW, { [d]: bad as never });
+  } catch (e) { err = String(e); }
+  t(`a pinned non-genesis (${JSON.stringify(bad)}) named by an attestation: discarded, no throw${err ? ` (${err})` : ''}`,
+    r !== null && same(r.attestations, {}) && r.rejected.attestations === 1);
+}
 
 /** base58btc decode, used only to re-check the missing-prefix vector with raw Ed25519. */
 function unz(s: string): Uint8Array {
@@ -1086,6 +1133,87 @@ rejects('words a non-canonical root is refused as hex', () => parseRoot(bytesToH
 rejects('words l itself is refused', () => parseRoot('edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010'), 'not a canonical root');
 rejects('words the zero root is refused', () => parseRoot('00'.repeat(32)), 'not a canonical root');
 rejects('words mnemonicFromRoot refuses a non-canonical root', () => mnemonicFromRoot(S1), 'not a canonical root');
+// --- the 25 words in every Monero language (design/words-l10n.md (b), src/mnemonic.ts). ts/test/words-vectors.json
+// is checked here entry by entry and by go/keys_test.go byte for byte: the lists' hashes, the FOLD table, encodings
+// of four roots in all twelve languages, the decoding cases and a recorded monero-wallet-rpc v0.18.5.0 run.
+const WV: Any = JSON.parse(readFileSync(join(root, 'ts', 'test', 'words-vectors.json'), 'utf-8'));
+const PREFIX_WANT: Record<string, number> = { zh: 1, en: 3, ja: 3, nl: 4, fr: 4, es: 4, de: 4, it: 4, pt: 4, ru: 4, eo: 4, jbo: 4 };
+const cpPrefix = (w: string, n: number): string => [...w].slice(0, n).join('');
+const bare = (w: string): string => w.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+t('words l10n: twelve lists in Monero\'s detection order (zh en nl fr es de it pt ja ru eo jbo), no english_old',
+  MNEMONIC_CODES.join(' ') === 'zh en nl fr es de it pt ja ru eo jbo' && MNEMONIC_LANGUAGES[1]!.words === MONERO_WORDS);
+for (const l of MNEMONIC_LANGUAGES) {
+  const pre = l.words.map((w) => cpPrefix(w, l.prefix)), h = bytesToHex(sha256(utf8ToBytes(l.words.join('\n') + '\n')));
+  t(`words l10n ${l.code}: 1626 words, unique prefix ${PREFIX_WANT[l.code]} (${l.prefix}), all prefixes distinct, SHA-256 pinned (${h.slice(0, 12)}…)`,
+    l.words.length === 1626 && l.prefix === PREFIX_WANT[l.code] && new Set(pre).size === 1626 && new Set(pre.map((x) => x.toLowerCase())).size === 1626 &&
+    l.words.every((w) => w === w.normalize('NFC') && !/\s/.test(w)) && WV.lists[l.code].sha256 === h && WV.lists[l.code].name === l.name && WV.lists[l.code].prefix === l.prefix);
+  if (l.latin) t(`words l10n ${l.code}: without accents no two prefixes and no two words collide (the accent-free match is safe)`,
+    new Set(pre.map(bare)).size === 1626 && new Set(l.words.map(bare)).size === 1626);
+}
+t('words l10n the Russian list would collide without accents (таинство, тайна): it is not folded',
+  !mnemonicLanguage('ru').latin && new Set(mnemonicLanguage('ru').words.map((w) => bare(cpPrefix(w, 4)))).size < 1626);
+// FOLD: regenerated with this node's Unicode data, it must be the embedded text byte for byte.
+{
+  const ranges = [[0x41, 0x5a], [0xc0, 0x24f], [0x400, 0x4ff], [0x1e00, 0x1eff], [0x212a, 0x212b], [0x3040, 0x30ff]];
+  const low = (x: string): string => [...x].map((c) => { const q = [...c.toLowerCase()]; return q.length === 1 ? q[0]! : c; }).join('');
+  const gen: string[] = [];
+  for (const [a, b] of ranges) for (let cp = a!; cp <= b!; cp++) {
+    const c = String.fromCodePoint(cp);
+    if (/\p{Cn}/u.test(c)) continue;
+    const r = low(c.normalize('NFD'));
+    if (r !== c) gen.push(`${cp.toString(16)}:${[...r].map((x) => x.codePointAt(0)!.toString(16)).join('.')}`);
+  }
+  t('words l10n FOLD is lower case of NFD over Latin, Cyrillic and kana, regenerated identical; its SHA-256 pinned with Go',
+    gen.join(' ') === foldTable().split(/\s+/).join(' ') && bytesToHex(sha256(utf8ToBytes(foldTable()))) === WV.fold_sha256);
+}
+t('words l10n encode: four roots in all twelve languages reproduce the fixture (48 encodings), each decodes back to its root and language',
+  WV.encode.length === 48 && WV.encode.every((v: Any) => mnemonicFromRoot(hexToBytes(v.seed), v.lang) === v.words &&
+    bytesToHex(rootFromMnemonic(v.words)) === v.seed && rootAndLanguageFromMnemonic(v.words).lang === v.lang));
+t('words l10n English stays byte-identical: encodeMoneroWords(S) = encodeMoneroWords(S, "en") = the V1 vector',
+  encodeMoneroWords(hexToBytes(VAULT_VECTORS[0]!.seed)) === VAULT_VECTORS[0]!.words && encodeMoneroWords(hexToBytes(VAULT_VECTORS[0]!.seed), 'en') === VAULT_VECTORS[0]!.words);
+for (const c of WV.decode) {
+  let got: Any;
+  try { const d = decodeWords(c.input, c.lang); got = { seed: bytesToHex(d.seed), detected: d.lang }; } catch (e) { got = { error: (e as Error).message, candidates: (e as Any).candidates }; }
+  t(`words l10n decode: ${c.what} → ${c.error ?? `${c.detected} ${c.seed.slice(0, 8)}…`}`,
+    got.error === c.error && got.seed === c.seed && got.detected === c.detected && JSON.stringify(got.candidates) === JSON.stringify(c.candidates));
+}
+{
+  const amb = WV.decode.find((c: Any) => c.candidates)!;
+  let e: unknown;
+  try { rootFromMnemonic(amb.input); } catch (x) { e = x; }
+  t('words l10n API: a seed English and French both decode is a MnemonicAmbiguous (a SigeloError) with candidates [en, fr]; --lang picks each',
+    e instanceof MnemonicAmbiguous && e instanceof SigeloError && (e as MnemonicAmbiguous).candidates.join() === 'en,fr' &&
+    bytesToHex(decodeMoneroWords(amb.input, 'en')) !== bytesToHex(decodeMoneroWords(amb.input, 'fr')));
+  t('words l10n the ambiguous seed is made only of words that are whole words in both lists',
+    amb.input.split(' ').every((w: string) => mnemonicLanguage('en').words.includes(w) && mnemonicLanguage('fr').words.includes(w)));
+}
+rejects('words l10n an unknown language code is refused, naming the twelve', () => mnemonicFromRoot(hexToBytes(VAULT_VECTORS[0]!.seed), 'pl'), 'unknown language "pl" (one of zh en nl fr es de it pt ja ru eo jbo)');
+t('words l10n listsOf names every list a word is in (whole or exact prefix, any case, no accents in Latin lists)',
+  listsOf('abbey').includes('en') && listsOf('ABB').includes('en') && listsOf('Ästhetik').includes('de') && listsOf('ASTHETIK').includes('de') && listsOf('ändern').includes('de') &&
+  listsOf('loyalty').length === 0 && listsOf('таинство').includes('ru'));
+// Random roots: every language, both ways, and through the canonical-root API.
+{
+  let ok = 0;
+  for (let i = 0; i < 24; i++) {
+    const S = newRootBytes();
+    for (const lang of MNEMONIC_CODES) {
+      const w = mnemonicFromRoot(S, lang), r = rootAndLanguageFromMnemonic(w);
+      if (bytesToHex(r.root) === bytesToHex(S) && r.lang === lang && bytesToHex(rootFromMnemonic(w, lang)) === bytesToHex(S) && w.split(' ').length === 25) ok++;
+      else console.log(`  round trip: ${lang} ${bytesToHex(S)}`);
+    }
+  }
+  t('words l10n 24 random canonical roots × 12 languages round-trip (encode, detect, decode)', ok === 24 * 12);
+}
+// The recorded wallet-rpc run (no binary needed): its own words in every language decode to its spend key,
+// its spend key encodes to its words; and it restored our words of two roots in every language to our keys.
+t('words l10n wallet-rpc 0.18.5 (recorded): create_wallet in each of the 12 languages, 3 each: we decode its words to its spend key, in its language, and encode them back',
+  WV.wallet_rpc.created.length === 36 && MNEMONIC_CODES.every((c) => WV.wallet_rpc.created.filter((x: Any) => x.lang === c).length === 3) &&
+  WV.wallet_rpc.created.every((x: Any) => { const r = rootAndLanguageFromMnemonic(x.mnemonic); return bytesToHex(r.root) === x.spend_key && r.lang === x.lang && encodeMoneroWords(hexToBytes(x.spend_key), x.lang) === x.mnemonic; }));
+t('words l10n wallet-rpc 0.18.5 (recorded): restore_deterministic_wallet took our words of two roots in all 12 languages: our spend key, our words back (24 of 24)',
+  WV.wallet_rpc.restored.length === 24 && WV.wallet_rpc.restored.every((x: Any) => x.ok && x.spend_key === x.seed && x.mnemonic === x.words && mnemonicFromRoot(hexToBytes(x.seed), x.lang) === x.words));
+t('words l10n wallet-rpc 0.18.5 (recorded): the English-and-French seed restores as English there, silently; we refuse it and decode either with --lang',
+  WV.wallet_rpc.ambiguous.ok && WV.wallet_rpc.ambiguous.spend_key === bytesToHex(decodeMoneroWords(WV.wallet_rpc.ambiguous.words, 'en')) &&
+  WV.wallet_rpc.ambiguous.spend_key !== bytesToHex(decodeMoneroWords(WV.wallet_rpc.ambiguous.words, 'fr')));
 // Domain separation between the vault and everything HKDF derives from the same S: HKDF-extract
 // with an empty salt is HMAC(0^32, S), a PRK unrelated to sc_reduce32(S), so no derived key may
 // equal the vault's b or a. Checked over every root-level branch and a keeper's.
@@ -1172,6 +1300,14 @@ try {
   rejects('ceremony restore refuses a sigelo-root/1 (BIP-39) backup by name', () => restore({ backup: v1backup, identity: '', net: 'stagenet', age: fakeAge }), 'sigelo-root/1');
   rejects('ceremony refuses a non-canonical root rather than back up words a wallet would not reproduce',
     () => ceremony({ net: 'stagenet', recipient: RCPT, out: join(cerTmp, 'nc'), age: fakeAge, S: S1.slice() }), 'not a canonical root');
+  {
+    // A root whose English words French decodes too (the words vectors' tie): backup.age's words are English by definition.
+    const amb = WV.decode.find((c: Any) => c.candidates)!, SA = decodeMoneroWords(amb.input, 'en');
+    const ca = ceremony({ net: 'stagenet', recipient: RCPT, out: join(cerTmp, 'tie'), age: fakeAge, created: 1790000000, S: SA.slice() });
+    const ra: Any = restore({ backup: readFileSync(join(cerTmp, 'tie', 'backup.age')), identity: '', net: 'stagenet', age: fakeAge });
+    t('ceremony and restore of a root whose English words are also French: no tie (backup.age is English), restore reproduces the fingerprint',
+      ra.fingerprint === ca.fingerprint);
+  }
   rejects('ceremony restore refuses a backup for another net', () => restore({ backup: readFileSync(join(out, 'backup.age')), identity: '', net: 'mainnet', age: fakeAge }), 'fingerprint mismatch');
   const forged = fakeAge.encrypt(RCPT, utf8ToBytes(JSON.stringify({ ...plain, public: { ...plain.public, treasury: d1.allowance.address } })));
   rejects('ceremony restore refuses a backup whose public values S does not reproduce', () => restore({ backup: forged, identity: '', net: 'stagenet', age: fakeAge }), 'fingerprint mismatch');
@@ -1213,6 +1349,11 @@ try {
   t('ceremony --human: the result and every file but backup.age still hold none of it',
     !leaks(JSON.stringify(hc), SChex, scWords, recHex) && !pairLeak(JSON.stringify(hc), scWords) &&
     filesOf(hOut).filter((f) => f !== 'backup.age').every((f) => !leaks(readFileSync(join(hOut, f), 'utf-8'), SChex, scWords, recHex)));
+  const ttyDe: string[] = [];
+  const hcDe = ceremony({ net: 'stagenet', recipient: RCPT, out: join(cerTmp, 'human-de'), keepers: 1, age: fakeAge, S: SC.slice(), tty: (x) => { ttyDe.push(x); }, lang: 'de' });
+  const plainDe: Any = JSON.parse(new TextDecoder().decode(fakeAge.decrypt('', readFileSync(join(cerTmp, 'human-de', 'backup.age')))));
+  t('ceremony --human --lang de: the tty gets the German words, numbered, under "The words are in Deutsch (de)"; backup.age keeps the English mnemonic',
+    numbered(ttyDe[0]!) === mnemonicFromRoot(SC, 'de') && ttyDe[0]!.includes('The words are in Deutsch (de).') && plainDe.mnemonic === scWords && hcDe.words_language === 'de' && hc.words_language === 'en');
   const failAge: Age = { encrypt: () => { throw new SigeloError('ceremony: encrypting the backup: age exited 1'); }, decrypt: fakeAge.decrypt };
   let ttyAfterFail = 0;
   rejects('ceremony --human: a failed age shows no words (no backup holds them)',
@@ -1445,13 +1586,16 @@ try {
   const rBoth = cli(['restore', '--words', wordsFile, '--backup', join(impDir, 'backup.age'), '--identity', 'x', '--net', 'stagenet']);
   t('restore CLI takes exactly one of --backup and --words', rBoth.code === 2 && rBoth.err.includes('exactly one'));
   }
-  const der: Any = JSON.parse(cli(['derive', SChex, '--keepers', '2']).out), derAll: Any = JSON.parse(cli(['derive', SChex, '--reveal-all']).out);
+  // derive reads the root from a file or stdin, never argv (ps and shell history show argv).
+  const rootFile = (name: string, text: string): string => { const f = join(cerTmp, name); writeFileSync(f, text + '\n'); return f; };
+  const hexFile = rootFile('root.hex', SChex), scWordsFile = rootFile('root.words', scWords);
+  const der: Any = JSON.parse(cli(['derive', '--words', hexFile, '--keepers', '2']).out), derAll: Any = JSON.parse(cli(['derive', '--words', hexFile, '--reveal-all']).out);
   t('offline derive speaks keeper vocabulary: agents_keeper, keepers, owner_backup; agent.treasury unchanged',
     !('operator' in der) && !('air_gapped' in der) && !('owner_backup' in der) && der.agents_keeper.keeper_root_hex === bytesToHex(KC0) &&
     der.keepers[1].keeper_root_hex === bytesToHex(keeperRoot(SC, 1)) && der.agent.treasury.view_key === bytesToHex(d1.treasury.a) &&
     derAll.owner_backup.recovery.secret_key_hex === recHex && !('air_gapped' in derAll));
-  const derWords: Any = JSON.parse(cli(['derive', ...scWords.split(' '), '--keepers', '2']).out);
-  t('offline derive takes the 25 words as argv and derives exactly what the hex derives; the vault shows only its address',
+  const derWords: Any = JSON.parse(cli(['derive', '--words', scWordsFile, '--keepers', '2']).out);
+  t('offline derive takes the 25 words from --words <file> and derives exactly what the hex derives; the vault shows only its address',
     same(derWords, der) && der.vault.address === d1.vault.address && Object.keys(der.vault).join() === 'address' &&
     vaultSecrets.slice(0, 2).every((x) => !JSON.stringify(der).includes(x)) && derAll.owner_backup.vault.spend_key === SChex);
   const nw = cli(['new', '--net', 'mainnet']);
@@ -1460,7 +1604,32 @@ try {
     nw.code === 0 && nwLine('mnemonic').split(' ').length === 25 && bytesToHex(rootFromMnemonic(nwLine('mnemonic'))) === nwLine('root_hex') &&
     nwLine('vault') === vaultFromRoot(hexToBytes(nwLine('root_hex')), 'mainnet').address && nw.err.includes('Monero seed') &&
     nw.err.includes('any Monero wallet that takes a 25-word seed') && !nw.err.includes('any\nMonero wallet restores'));
-  const nc = cli(['derive', bytesToHex(S1)]);
+  const nde = cli(['new', '--net', 'mainnet', '--lang', 'de']);
+  const ndeLine = (k: string): string => nde.out.split('\n').find((l) => l.startsWith(k))!.slice(10);
+  t('offline new --lang de: German words, the language named on its own line above them, decoding to the printed root',
+    nde.code === 0 && ndeLine('language') === 'Deutsch (de)' && rootAndLanguageFromMnemonic(ndeLine('mnemonic')).lang === 'de' &&
+    bytesToHex(rootFromMnemonic(ndeLine('mnemonic'))) === ndeLine('root_hex') && nwLine('language') === 'English (en)');
+  const scJa = mnemonicFromRoot(SC, 'ja');
+  const derJa: Any = JSON.parse(spawnSync(process.argv[0]!, [OFFLINE, 'derive', '-', '--keepers', '2'], { input: scJa + '\n' }).stdout.toString());
+  t('offline derive - takes Japanese words on stdin without --lang and derives what the hex derives', same(derJa, der));
+  for (const [what, args] of [['the 25 words', scWords.split(' ')], ['the hex', [SChex]]] as [string, string[]][]) {
+    for (const verb of [['derive'], ['recover', '--genesis', hexFile]]) {
+      const r = cli([...verb, ...args, '--net', 'stagenet']);
+      t(`offline ${verb[0]} refuses ${what} as arguments (ps and shell history show them), exit 2, without echoing them`,
+        r.code === 2 && r.err.includes('never go on the command line') && r.out === '' && !r.err.includes(SChex) && !pairLeak(r.err, scWords));
+    }
+  }
+  const badLang = cli(['derive', '--words', hexFile, '--lang', 'pl']);
+  t('offline --lang pl (no Monero list) is refused, exit 2, naming the twelve', badLang.code === 2 && badLang.err.includes('one of zh en nl fr es de it pt ja ru eo jbo'));
+  {
+    const amb = WV.decode.find((c: Any) => c.candidates)!.input as string, af = join(cerTmp, 'amb-words.txt');
+    writeFileSync(af, amb + '\n');
+    const r0 = cli(['restore', '--words', af, '--net', 'stagenet']), r1 = cli(['restore', '--words', af, '--net', 'stagenet', '--lang', 'fr']);
+    t('offline restore --words: words valid in English and French are refused, exit 2, naming both and --lang; with --lang fr they restore the French root',
+      r0.code === 2 && r0.err.includes('English (en), Français (fr)') && r0.err.includes('--lang en|fr') && r1.code === 0 &&
+      JSON.parse(r1.out).vault.address === vaultFromRoot(decodeMoneroWords(amb, 'fr'), 'stagenet').address);
+  }
+  const nc = cli(['derive', '--words', rootFile('nc.hex', bytesToHex(S1))]);
   t('offline derive refuses a non-canonical hex root with exit 2', nc.code === 2 && nc.err.includes('not a canonical root'));
   // `sigelo` (the bare package's bin, nocli.ts): where the CLI is, on stderr, exit 2, whatever the arguments.
   const nocli = spawnSync(process.argv[0]!, [join(dirname(OFFLINE), 'nocli.js'), 'init', '--help']);
@@ -1630,6 +1799,11 @@ try {
   const thief = rotate({ genesis: kg.genesis, next_genesis: keygen({ seed: new Uint8Array(32).fill(9), recovery: kg.genesis.recovery }).genesis, iat: T0 + 500, reason: 'voluntary', secret: kg.secret, next_secret: new Uint8Array(32).fill(9) });
   const stolen = { ...bundle0, rotations: [thief] } as Bundle;
   t('keeper: the last honest node of a bundle with the thief\'s voluntary step is the original genesis', same(keeperLastHonest(stolen, T0), kg.genesis));
+  // The thief adds a rotation that only SAYS recovery for the same step (its own key as recovery_key, so
+  // verify() ignores it): the walk must still stop at the original genesis, not move onto the thief's node.
+  const fakeBody = { ...thief.body, reason: 'recovery' as const, recovery_key: encodeKey(ed.getPublicKey(new Uint8Array(32).fill(9))) };
+  const fake = { body: fakeBody, sig: sign(new Uint8Array(32).fill(9), fakeBody), sig_next: sign(new Uint8Array(32).fill(9), fakeBody), next_genesis: thief.next_genesis };
+  t('keeper: a rotation that merely says "recovery" does not make the thief\'s step honest', same(keeperLastHonest({ ...stolen, rotations: [thief, fake] } as Bundle, T0), kg.genesis));
   const r = recoverKeeper({ bundle: stolen, S: SC, keeper: 1, iat: T0 + 100 });
   const v = verify(r.bundle, T0 + 1000);
   t('keeper: recoverKeeper → keeper_root_hex = keeperRoot(S, 1), the new key identitySeed(K_1, 0), did = the original, the thief loses despite a later iat',
@@ -1865,6 +2039,21 @@ if (portBusy) {
       t('xmr interop a wallet the RPC generated: we decode its 25 words to its spend key, encode its spend key to its words, and derive its address',
         fresh.error === undefined && fm.split(' ').length === 25 && bytesToHex(rootFromMnemonic(fm)) === fsk &&
         encodeMoneroWords(hexToBytes(fsk)) === fm && vaultFromRoot(rootFromMnemonic(fm), 'stagenet').address === faddr);
+      // Other languages, live (all twelve are in ts/test/words-vectors.json's recorded run; each restore takes
+      // seconds here): German, Japanese and Russian words of V1 restore our vault; the English-and-French seed
+      // restores as English, silently, where decodeWords names both.
+      const langName: Record<string, string> = { de: 'Deutsch', ja: '日本語', ru: 'Russian' };
+      for (const lang of ['de', 'ja', 'ru']) {
+        const words = mnemonicFromRoot(hexToBytes(VAULT_VECTORS[0]!.seed), lang);
+        const rest = await rpc('restore_deterministic_wallet', { seed: words, restore_height: 0, filename: `sigelo-l10n-${lang}`, password: '', language: langName[lang] }, 30000);
+        const [sk, mn] = [await q('spend_key'), await q('mnemonic')];
+        t(`xmr interop ${lang}: restore_deterministic_wallet from our ${lang} words gives our vault (b = S) and the same words back`,
+          rest.result?.address === VAULT_VECTORS[0]!.stagenet && sk === VAULT_VECTORS[0]!.seed && mn === words);
+      }
+      const ambW = WV.wallet_rpc.ambiguous.words as string;
+      await rpc('restore_deterministic_wallet', { seed: ambW, restore_height: 0, filename: 'sigelo-l10n-amb', password: '', language: 'English' }, 30000);
+      t('xmr interop the seed valid in English and French: wallet2 restores the English wallet without asking; sigelo refuses it, naming both',
+        (await q('spend_key')) === bytesToHex(decodeMoneroWords(ambW, 'en')) && (() => { try { decodeMoneroWords(ambW); return false; } catch (e) { return e instanceof MnemonicAmbiguous; } })());
       // Why a root must be canonical: past l, the wallet reduces S and shows another root's words.
       await restoreWords(encodeMoneroWords(S1), 'sigelo-noncanonical');
       const ncm = await q('mnemonic');
@@ -1880,8 +2069,11 @@ if (portBusy) {
     // recorded above stand; a mismatch is still a FAIL, because t() never throws.
     skip(`wallet RPC did not answer: ${(e as Error)?.name ?? 'error'}: ${(e as Error)?.message ?? String(e)}`);
   } finally {
-    proc.kill(); // also on a failed assertion above: never leave an RPC listening
-    rmSync(dir, { recursive: true, force: true });
+    // also on a failed assertion above: never leave an RPC listening; its files are gone only once it has exited
+    const p: Any = proc, exited = p.exitCode !== null || p.signalCode !== null ? Promise.resolve() : new Promise<void>((r) => { p.once('exit', () => r()); });
+    proc.kill();
+    await Promise.race([exited, new Promise<void>((r) => setTimeout(() => r(), 5000))]);
+    (rmSync as Any)(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); // node's types are stubbed (src/env.d.ts)
   }
 }
 

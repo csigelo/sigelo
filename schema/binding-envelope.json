@@ -2,14 +2,55 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://sigelo.invalid/schema/v0/binding-envelope.json",
   "title": "sigelo/0 binding envelope",
-  "description": "A binding as it travels (SPEC §3, §6): body and sig_id are required, sig_addr optional (absent = unproven, §6.1). sig_addr's format is the method's business: for monero a SigV2 string, for ed25519-test a multibase signature; the verifiers accept any JCS value there for a method they have no routine for (parity vector binding_unknown_method_sig_addr_number is reported unsupported), so it is typed only as a JCS value. No other key: SPEC §3.1, an envelope is exactly its defined members (vector binding_envelope_extra_key).",
+  "description": "A binding as it travels (SPEC §3, §6): body and sig_id are required, sig_addr optional (absent = unproven, §6.1). sig_addr's format is the method's business: for monero a SigV2 string, for ed25519-test a multibase signature; the verifiers accept any JCS value there for a method they have no routine for (parity vector binding_unknown_method_sig_addr_number is reported unsupported), so it is typed only as a JCS value. No other key: SPEC §3.1, an envelope is exactly its defined members (vector binding_envelope_extra_key). A proven monero binding (sig_addr present) names a 95-character standard or subaddress (SPEC §6.2: integrated and non-canonical spellings are refused there, vectors binding_monero_integrated_addr and binding_monero_noncanonical_varint_addr); without sig_addr addr is any string.",
   "type": "object",
-  "required": ["body", "sig_id"],
+  "required": [
+    "body",
+    "sig_id"
+  ],
   "properties": {
-    "body": { "$ref": "binding.json" },
-    "sig_id": { "$ref": "common.json#/$defs/signature" },
-    "sig_addr": { "$ref": "common.json#/$defs/jcsValue" }
+    "body": {
+      "$ref": "binding.json"
+    },
+    "sig_id": {
+      "$ref": "common.json#/$defs/signature"
+    },
+    "sig_addr": {
+      "$ref": "common.json#/$defs/jcsValue"
+    }
   },
-  "propertyNames": { "$ref": "common.json#/$defs/key" },
-  "additionalProperties": false
+  "propertyNames": {
+    "$ref": "common.json#/$defs/key"
+  },
+  "additionalProperties": false,
+  "if": {
+    "required": [
+      "sig_addr"
+    ],
+    "properties": {
+      "body": {
+        "type": "object",
+        "required": [
+          "method"
+        ],
+        "properties": {
+          "method": {
+            "const": "monero"
+          }
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "body": {
+        "properties": {
+          "addr": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{95}$"
+          }
+        }
+      }
+    }
+  }
 }
