@@ -53,10 +53,10 @@
     "prepublishOnly": "node -e \"if(process.env.SIGELO_PUBLISH!=='1'){console.error('refusing: publishing is a release step (release/RELEASE.md); publish the release/build.sh tarballs with SIGELO_PUBLISH=1');process.exit(1)}\""
   },
   "dependencies": {
-    "@noble/ed25519": "3.2.0",
-    "@noble/hashes": "2.4.0"
+    "@noble/ed25519": "3.3.0",
+    "@noble/hashes": "2.5.0"
   },
   "devDependencies": {
-    "typescript": "5.9.3"
+    "typescript": "7.0.2"
   }
 }
